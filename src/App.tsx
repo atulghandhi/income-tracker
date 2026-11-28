@@ -727,7 +727,7 @@ type ImportReviewState = {
 // What a review was parsed from. Text sources re-parse from the raw text when the
 // sign-flip toggle is used; PDF sources re-parse from the extracted page text.
 type ImportSource = { kind: "text"; text: string } | { kind: "pdf"; pages: PdfPageText[] };
-type ImportFormat = "csv" | "ofx" | "qif" | "pdf" | "paste" | "feed";
+type ImportFormat = "csv" | "ofx" | "qif" | "camt" | "pdf" | "paste" | "feed";
 type LastImportAction = {
   batchId: string;
   fileName: string;
@@ -4305,7 +4305,7 @@ function App() {
         ref={csvInputRef}
         className="hiddenFile"
         type="file"
-        accept="text/csv,.csv,.ofx,.qfx,.qif,.txt,application/pdf,.pdf"
+        accept="text/csv,.csv,.ofx,.qfx,.qif,.xml,text/xml,application/xml,.txt,application/pdf,.pdf"
         aria-label="Import a bank statement file"
         onChange={(event) => {
           const file = event.currentTarget.files?.[0];
@@ -4318,7 +4318,7 @@ function App() {
           <div className="dropOverlayCard">
             <Upload size={26} />
             <strong>Drop your statement to import it</strong>
-            <span>CSV, OFX, QIF or PDF. It stays on this device.</span>
+            <span>CSV, OFX, QIF, CAMT or PDF. It stays on this device.</span>
           </div>
         </div>
       )}
@@ -4903,7 +4903,7 @@ function App() {
                       track("ledger_import_click", {});
                       csvInputRef.current?.click();
                     }}
-                    title="Import a CSV, OFX, QIF or PDF bank statement. You can also drop the file anywhere on the page."
+                    title="Import a CSV, OFX, QIF, CAMT (XML) or PDF bank statement. You can also drop the file anywhere on the page."
                   >
                     <Upload size={15} />
                     Import
@@ -5789,7 +5789,7 @@ function App() {
                     <div className="dataAction">
                       <Upload size={20} />
                       <h3>Import data</h3>
-                      <p>Review bank transactions from a CSV, OFX, QIF or PDF statement, or restore a previous JSON backup.</p>
+                      <p>Review bank transactions from a CSV, OFX, QIF, CAMT or PDF statement, or restore a previous JSON backup.</p>
                       <div className="buttonRow">
                         <button className="commandButton" type="button" onClick={() => csvInputRef.current?.click()}>
                           <FileSpreadsheet size={16} />
@@ -8995,6 +8995,7 @@ function importSourceOf(fileName: string): ImportFormat {
   const lower = fileName.toLowerCase();
   if (lower.endsWith(".ofx") || lower.endsWith(".qfx")) return "ofx";
   if (lower.endsWith(".qif")) return "qif";
+  if (lower.endsWith(".xml")) return "camt";
   if (lower.endsWith(".pdf")) return "pdf";
   return "csv";
 }

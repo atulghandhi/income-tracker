@@ -1,3 +1,4 @@
+import { isCamt, parseCamt, type CamtStatement } from "./camt";
 import { colors, getMonthKey } from "./finance";
 import { applyNameRules } from "./nameRules";
 import { dateOrderFor, regionOf } from "./region";
@@ -1059,6 +1060,9 @@ export function parseBankText({
   if (/^!type:/i.test(trimmed) || lowerName.endsWith(".qif")) {
     return withTransferPairs(parseQif({ text, fileName, state, fallbackMonthKey, dateOrder }));
   }
+  if (isCamt(text, fileName)) {
+    return withTransferPairs(parseCamtFile({ text, fileName, state, fallbackMonthKey }));
+  }
 
   let csvResult = parseBankCsv({ text, fileName, state, fallbackMonthKey, flipSigns, dateOrder });
   // Auto-flip credit-card statements — unless the caller chose explicitly
@@ -1179,6 +1183,35 @@ function parseOfxDate(value: string): string | null {
   const match = value.match(/^(\d{4})(\d{2})(\d{2})/);
   if (!match) return null;
   return formatDateParts(Number(match[1]), Number(match[2]), Number(match[3]));
+}
+
+// ─── CAMT.053 (ISO 20022 XML) ─────────────────────────────────────────────────
+
+export function parseCamtFile({ text, state }: ParseBankCsvOptions): CsvImportResult {
+  let statement: CamtStatement;
+  try {
+    statement = parseCamt(text);
+  } catch {
+    return { rows: [], errors: ["This XML file couldn't be read as a CAMT bank statement."], detectedColumns: {}, totalRows: 0 };
+  }
+  const existingHashes = collectExistingTransactionHashes(state);
+  const rows = statement.transactions.map((transaction, index) =>
+    buildImportRow({
+      rowNumber: index + 1,
+      date: transaction.date,
+      description: transaction.memo && !transaction.memo.toLowerCase().includes(transaction.payee.toLowerCase()) ? `${transaction.payee} ${transaction.memo}`.slice(0, 160) : transaction.payee,
+      amount: transaction.amount,
+      bankCategory: "",
+      state,
+      existingHashes,
+      externalId: transaction.externalId,
+    }),
+  );
+  const errors: string[] = [];
+  if (!rows.length) errors.push(statement.skipped ? "This statement only holds pending entries, so there is nothing to import yet." : "No transactions were found in this CAMT file.");
+  const foreign = statement.currencies.filter((currency) => currency !== state.currency);
+  if (rows.length && foreign.length) errors.push(`This statement is in ${statement.currencies.join(" and ")}; amounts are imported as they are, in ${state.currency}.`);
+  return { rows: sortImportRows(rows), errors, detectedColumns: {}, totalRows: statement.transactions.length + statement.skipped };
 }
 
 // ─── QIF (Quicken Interchange Format) ────────────────────────────────────────
