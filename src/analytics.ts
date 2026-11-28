@@ -47,6 +47,8 @@ export type AnalyticsEvent =
   | "reminder_added" // { method: "ics"|"google" }
   | "new_month_nudge" // { action: "shown"|"import"|"guide"|"dismiss" }
   | "statement_notification" // { action: "on"|"off"|"declined"|"blocked"|"shown" }
+  | "plan_marked_paid" // { scope: "one"|"all" }
+  | "plans_auto" // { on: boolean }
   | "install_prompt" // { action: "shown"|"accepted"|"dismissed"|"ios_hint" }
   | "app_installed"
   | "credit_score_entered" // { cleared } — the person typed in their real credit score, or cleared it

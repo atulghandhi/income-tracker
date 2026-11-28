@@ -543,13 +543,21 @@ test.describe("Ledger", () => {
     await expect(page.getByText(/0% until October 2027/)).toBeVisible();
     await expect(page.getByText(/pay £100\/mo to clear it before then/)).toBeVisible();
 
-    // Two months later the same card shows 10 months left without any edits, and the £150
-    // already paid lowers what it takes to clear the rest in time: £1,050 / 10.
+    // Two months later the same card shows 10 months left without any edits. Nothing was recorded
+    // as paid, so nothing is assumed: £1,200 over the 10 months left.
     await page.clock.runFor(2000); // let the debounced save land before reloading
     await page.clock.setSystemTime(new Date(2026, 11, 10));
     await page.reload();
     await openView(page, "Accounts");
     await expect(page.getByLabel("Promo months for Visa Classic")).toHaveValue("10");
+    await expect(page.getByText(/pay £120\/mo to clear it before then/)).toBeVisible();
+    await expect(page.locator(".summaryStrip").getByText("40%")).toBeVisible();
+
+    // The ledger asks about the payments past their date. Marking them paid takes October's and
+    // November's £75 off the card: £1,050 / 10.
+    await openView(page, "Ledger");
+    await page.getByRole("article", { name: "Planned payments past their date" }).getByRole("button", { name: "Mark all paid" }).click();
+    await openView(page, "Accounts");
     await expect(page.getByText(/pay £105\/mo to clear it before then/)).toBeVisible();
     // The end date stays put while the count falls.
     await expect(page.getByText(/0% until October 2027/)).toBeVisible();
@@ -580,7 +588,7 @@ test.describe("Ledger", () => {
     await expect.poll(() => inputValues(page, "input[aria-label='Expense name']")).toEqual(
       expect.arrayContaining(["HSBC credit card payment", "Car loan payment"]),
     );
-    await expect(page.locator(".plannedBadge")).toHaveCount(2);
+    await expect(page.locator(".planButton")).toHaveCount(2);
 
     await uploadCsv(
       page,
@@ -600,7 +608,7 @@ test.describe("Ledger", () => {
     await expect(dialog).toHaveCount(0);
 
     // The planned rows gave way to the real payments: no doubles, and the card shows what was paid.
-    await expect(page.locator(".plannedBadge")).toHaveCount(0);
+    await expect(page.locator(".planButton")).toHaveCount(0);
     const names = await inputValues(page, "input[aria-label='Expense name']");
     expect(names).not.toContain("Car loan payment");
     expect(names).not.toContain("HSBC credit card payment");
@@ -614,10 +622,10 @@ test.describe("Ledger", () => {
     await page.clock.setSystemTime(new Date(2026, 10, 10));
     await page.reload();
     await openView(page, "Ledger");
-    await expect(page.locator(".plannedBadge")).toHaveCount(2);
+    await expect(page.locator(".planButton")).toHaveCount(2);
     await uploadCsv(page, ["Date,Description,Debit,Credit", "12/11/2026,223231 HSBCBANKPLC,250.00,"].join("\r\n"));
     await page.getByRole("dialog", { name: "bank.csv" }).getByRole("button", { name: /^Import \d/ }).click();
-    await expect(page.locator(".plannedBadge")).toHaveCount(1);
+    await expect(page.locator(".planButton")).toHaveCount(1);
     await expect.poll(() => inputValues(page, "input[aria-label='Expense name']")).toContain("Car loan payment");
     await expect.poll(async () => (await inputValues(page, "input[aria-label='Expense name']")).length).toBe(2);
   });

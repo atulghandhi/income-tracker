@@ -92,7 +92,7 @@ function ownEntriesOf(monthKey: string, month: MonthBudget): OwnEntry[] {
   const own: OwnEntry[] = [];
   const push = (side: Side, entry: Entry) => {
     if (entry.imported || isDebtPlaceholder(entry) || cents(entry.amount) === 0) return;
-    own.push({ monthKey, side, entry, label: labelOf(entry), planned: Boolean(entry.seededFrom) || entry.recurring !== false });
+    own.push({ monthKey, side, entry, label: labelOf(entry), planned: Boolean(entry.seededFrom || entry.planned) || entry.recurring !== false });
   };
   month.incomes.forEach((income) => push("income", income));
   month.expenses.forEach((expense) => push("expense", expense));

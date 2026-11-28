@@ -28,6 +28,12 @@ export type IncomeEntry = {
   imported?: ImportedTransactionMeta;
   // The account this money landed in; its balance moves with it. See accountFlow.ts.
   accountId?: string;
+  // Money moved in from another of the user's accounts (a transfer from savings). That account's
+  // balance goes down by the same amount. See docs/PLANNED_VS_ACTUAL.md.
+  fromAccountId?: string;
+  // Expected, not yet happened: carried forward because it repeats, or typed into a future month.
+  // Counts in the month's budget but moves no balance until it is paid. Absent means it happened.
+  planned?: boolean;
   seededFrom?: SeededFromRef;
   categorySource?: CategorySource;
   // Ids of entries the user said this one is not a duplicate of. See dedupe.ts.
@@ -59,6 +65,8 @@ export type ExpenseEntry = {
   // still leaving the budget, but it is the same money as that account's monthly contribution, so
   // the forecast and goal planner count it once (see recurringAccountTransfersByAccount).
   toAccountId?: string;
+  // See IncomeEntry.planned.
+  planned?: boolean;
   seededFrom?: SeededFromRef;
   categorySource?: CategorySource;
   // Ids of entries the user said this one is not a duplicate of. See dedupe.ts.
@@ -129,6 +137,8 @@ export type CategoryRule = {
   kind: TransactionKind;
   // For debt-payment rules: future imports matching this pattern auto-link to this account.
   debtAccountId?: string;
+  // For transfer rules: the other account of the user's this payee moves money to or from.
+  transferAccountId?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -425,6 +435,9 @@ export type LedgerState = {
   accounts: Account[];
   // Where new transactions go unless a better account is known (e.g. the account salary goes into).
   defaultAccountId?: string | null;
+  // Count planned rows as paid once their date has passed, instead of waiting for an import or a
+  // tick. Off (absent) by default. See docs/PLANNED_VS_ACTUAL.md.
+  autoConfirmPlans?: boolean;
   assumedInvestmentReturn: number;
   categoryRules: CategoryRule[];
   nameRules: NameRule[];

@@ -1,4 +1,4 @@
-import { applyAccountFlows, isoToday } from "./accountFlow";
+import { accountFlowsByMonth, applyAccountFlows, isoToday } from "./accountFlow";
 import type {
   Account,
   AccountClass,
@@ -30,7 +30,7 @@ import type {
 
 // v9 adds the country, tax profile, health plan and optional plan details on accounts.
 // v10 adds the allocation plan (Allocate page).
-export const CURRENT_SCHEMA_VERSION = 10;
+export const CURRENT_SCHEMA_VERSION = 11;
 
 export const DEFAULT_TAX_PROFILE: TaxProfile = {
   grossAnnualSalary: 0,
@@ -236,6 +236,9 @@ export function seedMonthFromPrevious(previous?: MonthBudget, context?: SeedMont
       id: createId("income"),
       recurring: true,
       date: seedEntryDate(income.date, context.toMonthKey),
+      // A copy is what the user expects to happen, not something that has: it moves no balance
+      // until it is paid or a bank row replaces it.
+      planned: true,
       imported: undefined,
       keptApart: undefined,
       seededFrom: { monthKey: context.fromMonthKey, entryId: income.id },
@@ -245,6 +248,9 @@ export function seedMonthFromPrevious(previous?: MonthBudget, context?: SeedMont
       id: createId("expense"),
       recurring: true,
       date: seedEntryDate(expense.date, context.toMonthKey),
+      // A copy is what the user expects to happen, not something that has: it moves no balance
+      // until it is paid or a bank row replaces it.
+      planned: true,
       imported: undefined,
       keptApart: undefined,
       seededFrom: { monthKey: context.fromMonthKey, entryId: expense.id },
@@ -402,7 +408,8 @@ export function monthsBetween(fromMonthKey: string, toMonthKey: string): number 
   return (toYear - fromYear) * 12 + (toMonth - fromMonth);
 }
 
-// Ledger payments linked to debt accounts, summed per account per month key.
+// Ledger payments linked to debt accounts, summed per account per month key. Plans included: the
+// forecast and Allocate read this as "what is due".
 export function collectLinkedDebtPayments(months: Record<string, MonthBudget>): Map<string, Map<string, number>> {
   const byAccount = new Map<string, Map<string, number>>();
   Object.entries(months).forEach(([monthKey, month]) => {
@@ -418,47 +425,53 @@ export function collectLinkedDebtPayments(months: Record<string, MonthBudget>): 
   return byAccount;
 }
 
+// A debt's live balance: the typed figure, then month by month from the month it was typed,
+// interest on what is owed at the start of each later month (the promo rate inside the window),
+// then that month's ledger movement — spending on it, refunds, and payments that have happened
+// (accountFlow.ts). Nothing is assumed paid: a planned payment reduces the debt when it is paid.
+function liveDebtBalance(account: Account, flowsByMonth: Map<string, number> | undefined, currentMonthKey: string): number {
+  const anchor = isValidMonthKey(account.balanceAsOf) ? account.balanceAsOf : currentMonthKey;
+  // Cap the horizon so a corrupt anchor far in the past cannot lock up the app.
+  const steps = Math.max(0, Math.min(600, monthsBetween(anchor, currentMonthKey)));
+  let balance = Math.max(0, Number(account.balance) || 0) + (Number(account.ledgerOffset) || 0);
+  // Movement dated in or before the anchor month (the rest of the month the balance was typed in).
+  flowsByMonth?.forEach((amount, monthKey) => {
+    if (monthKey <= anchor) balance += amount;
+  });
+  for (let step = 1; step <= steps; step += 1) {
+    const monthKey = shiftMonth(anchor, step);
+    if (balance > 0) {
+      const annualRate = isInPromoWindow(account, monthKey) ? Number(account.promoRate) || 0 : Number(account.rate) || 0;
+      balance += balance * monthlyRateFromAnnual(annualRate);
+    }
+    balance += flowsByMonth?.get(monthKey) ?? 0;
+  }
+  return roundTo(Math.max(0, balance), 2);
+}
+
+// Debt balances moved on to the current month: interest for each elapsed month plus the ledger's
+// movement (see liveDebtBalance). Asset accounts are returned untouched.
 export function rollForwardDebtBalances({
   accounts,
   months,
   currentMonthKey = getMonthKey(),
+  todayIso,
+  autoConfirmPlans,
 }: {
   accounts: Account[];
   months: Record<string, MonthBudget>;
   currentMonthKey?: string;
+  todayIso?: string;
+  autoConfirmPlans?: boolean;
 }): Account[] {
-  const linkedPayments = collectLinkedDebtPayments(months);
-
+  const today = todayIso ?? (currentMonthKey === getMonthKey() ? isoToday() : `${currentMonthKey}-31`);
+  const debts = accounts.filter((account) => account.accountClass === "debt");
+  if (!debts.length) return accounts;
+  const flows = accountFlowsByMonth(accounts, months, today, { autoConfirmPlans });
   return accounts.map((account) => {
     if (account.accountClass !== "debt") return account;
-
-    const anchor = isValidMonthKey(account.balanceAsOf) ? account.balanceAsOf : currentMonthKey;
-    // Cap the horizon so a corrupt anchor far in the past cannot lock up the app.
-    const steps = Math.min(600, monthsBetween(anchor, currentMonthKey));
-    if (steps <= 0) return account;
-
-    const paymentsByMonth = linkedPayments.get(account.id);
-    const scheduledPayment = Math.max(0, Number(account.minimumPayment) || 0);
-
-    let balance = Math.max(0, Number(account.balance) || 0);
-    let changed = false;
-
-    for (let step = 1; step <= steps && balance > 0; step += 1) {
-      const monthKey = shiftMonth(anchor, step);
-      const linkedTotal = paymentsByMonth?.get(monthKey) ?? 0;
-      const skipped = account.skippedPaymentMonths?.includes(monthKey) ?? false;
-      const payment = linkedTotal > 0 ? linkedTotal : skipped ? 0 : scheduledPayment;
-      if (payment <= 0) continue;
-
-      // Each elapsed month is priced at the rate in force that month, so a 0% window that ran
-      // out part-way through the roll starts charging APR from the month it ended.
-      const annualRate = isInPromoWindow(account, monthKey) ? Number(account.promoRate) || 0 : Number(account.rate) || 0;
-      const owed = balance + balance * monthlyRateFromAnnual(annualRate);
-      balance = Math.max(0, owed - payment);
-      changed = true;
-    }
-
-    return changed ? { ...account, balance: roundTo(balance, 2) } : account;
+    const balance = liveDebtBalance(account, flows.get(account.id), currentMonthKey);
+    return balance === account.balance ? account : { ...account, balance };
   });
 }
 
@@ -477,7 +490,7 @@ export function promoMonthsRemaining(account: Account, currentMonthKey = getMont
   return Math.max(0, promoMonths - Math.max(0, monthsBetween(anchor, currentMonthKey)));
 }
 
-function isInPromoWindow(account: Account, monthKey: string): boolean {
+export function isInPromoWindow(account: Account, monthKey: string): boolean {
   const promoMonths = Math.max(0, Math.round(Number(account.promoMonths) || 0));
   if (promoMonths <= 0) return false;
   // No anchor means the count was entered "now", so every elapsed month sat inside the window.
@@ -502,16 +515,21 @@ export function deriveLiveAccounts({
   months,
   currentMonthKey = getMonthKey(),
   todayIso,
+  autoConfirmPlans,
 }: {
   accounts: Account[];
   months: Record<string, MonthBudget>;
   currentMonthKey?: string;
   // Defaults to today when the current month is the real one, else the end of that month.
   todayIso?: string;
+  // Count plans past their date as paid (LedgerState.autoConfirmPlans).
+  autoConfirmPlans?: boolean;
 }): Account[] {
   const today = todayIso ?? (currentMonthKey === getMonthKey() ? isoToday() : `${currentMonthKey}-31`);
-  const rolled = rollForwardDebtBalances({ accounts, months, currentMonthKey });
-  return tickPromoWindows(applyAccountFlows(rolled, months, today), currentMonthKey);
+  const assetsMoved = applyAccountFlows(accounts, months, today, { autoConfirmPlans });
+  const debtsRolled = rollForwardDebtBalances({ accounts, months, currentMonthKey, todayIso: today, autoConfirmPlans });
+  const live = accounts.map((account, index) => (account.accountClass === "debt" ? debtsRolled[index] : assetsMoved[index]));
+  return tickPromoWindows(live, currentMonthKey);
 }
 
 // When a live debt (already rolled forward and promo-ticked) is cleared at its scheduled payment,

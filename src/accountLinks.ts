@@ -23,7 +23,7 @@ function currentRate(account: Account): number {
 export function syncLinkedGoals(state: LedgerState): LedgerState {
   if (!state.goals.some((goal) => goal.accountId)) return state;
   // Live balances: the account as the ledger has moved it, not the last typed figure.
-  const live = deriveLiveAccounts({ accounts: state.accounts, months: state.months });
+  const live = deriveLiveAccounts({ accounts: state.accounts, months: state.months, autoConfirmPlans: state.autoConfirmPlans });
   const byId = new Map(live.filter(isAssetAccount).map((account) => [account.id, account]));
   let changed = false;
   const goals = state.goals.map((goal) => {

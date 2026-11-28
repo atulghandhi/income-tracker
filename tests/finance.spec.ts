@@ -156,21 +156,53 @@ test.describe("finance projections", () => {
   });
 });
 
+// Debts move on the same clock as every other account (docs/PLANNED_VS_ACTUAL.md): interest at
+// the start of each month after the balance was typed, then the payments that really happened.
+// A planned payment is never assumed.
 test.describe("debt balance roll-forward", () => {
-  test("reduces the balance by the scheduled monthly payment for each elapsed month", () => {
-    const card = debtAccount({ balance: 1000, minimumPayment: 100, balanceAsOf: "2026-01" });
+  const paid = (monthKey: string, amount: number, id = `p-${monthKey}`) => ({ [monthKey]: { ...emptyMonth, expenses: [linkedPayment(amount, "debt-1", id)] } });
 
-    const [rolled] = rollForwardDebtBalances({ accounts: [card], months: {}, currentMonthKey: "2026-04" });
+  test("takes off the payments that happened, month by month", () => {
+    const card = debtAccount({ balance: 1000, minimumPayment: 100, balanceAsOf: "2026-01" });
+    const months = { ...paid("2026-02", 100), ...paid("2026-03", 100), ...paid("2026-04", 100) };
+
+    const [rolled] = rollForwardDebtBalances({ accounts: [card], months, currentMonthKey: "2026-04" });
 
     expect(rolled.balance).toBe(700);
     // The stored snapshot is untouched — the roll-forward is a pure derivation.
     expect(card.balance).toBe(1000);
   });
 
-  test("charges interest before each payment when the APR is active", () => {
-    const card = debtAccount({ balance: 1000, rate: 12, minimumPayment: 100, balanceAsOf: "2026-01" });
+  test("assumes nothing: a scheduled payment that was never recorded leaves the debt as it was", () => {
+    const card = debtAccount({ balance: 1000, minimumPayment: 100, balanceAsOf: "2026-01" });
 
-    const [rolled] = rollForwardDebtBalances({ accounts: [card], months: {}, currentMonthKey: "2026-03" });
+    const [rolled] = rollForwardDebtBalances({ accounts: [card], months: {}, currentMonthKey: "2026-04" });
+
+    expect(rolled.balance).toBe(1000);
+    expect(rolled).toBe(card);
+  });
+
+  test("a planned payment only counts once paid, or on its date when plans count automatically", () => {
+    const card = debtAccount({ balance: 1000, minimumPayment: 100, balanceAsOf: "2026-01" });
+    const months = { "2026-02": { ...emptyMonth, expenses: [{ ...linkedPayment(100, card.id), planned: true, scheduledPayment: true }] } };
+
+    expect(rollForwardDebtBalances({ accounts: [card], months, currentMonthKey: "2026-03" })[0].balance).toBe(1000);
+    expect(rollForwardDebtBalances({ accounts: [card], months, currentMonthKey: "2026-03", autoConfirmPlans: true })[0].balance).toBe(900);
+  });
+
+  test("a payment dated after today waits for its day", () => {
+    const card = debtAccount({ balance: 1000, minimumPayment: 100, balanceAsOf: "2026-04" });
+    const months = { "2026-04": { ...emptyMonth, expenses: [{ ...linkedPayment(100, card.id), date: "2026-04-20" }] } };
+
+    expect(rollForwardDebtBalances({ accounts: [card], months, currentMonthKey: "2026-04", todayIso: "2026-04-10" })[0].balance).toBe(1000);
+    expect(rollForwardDebtBalances({ accounts: [card], months, currentMonthKey: "2026-04", todayIso: "2026-04-20" })[0].balance).toBe(900);
+  });
+
+  test("charges interest at the start of each month, before that month's payment", () => {
+    const card = debtAccount({ balance: 1000, rate: 12, minimumPayment: 100, balanceAsOf: "2026-01" });
+    const months = { ...paid("2026-02", 100), ...paid("2026-03", 100) };
+
+    const [rolled] = rollForwardDebtBalances({ accounts: [card], months, currentMonthKey: "2026-03" });
 
     const monthlyRate = monthlyRateFromAnnual(12);
     const afterFeb = 1000 * (1 + monthlyRate) - 100;
@@ -178,36 +210,38 @@ test.describe("debt balance roll-forward", () => {
     expect(rolled.balance).toBeCloseTo(Number(afterMar.toFixed(2)), 2);
   });
 
+  test("a debt nobody pays grows by its interest", () => {
+    const card = debtAccount({ balance: 1000, rate: 24.9, minimumPayment: 0, balanceAsOf: "2026-01" });
+
+    const [rolled] = rollForwardDebtBalances({ accounts: [card], months: {}, currentMonthKey: "2026-04" });
+
+    expect(rolled.balance).toBeCloseTo(Number((1000 * (1 + monthlyRateFromAnnual(24.9)) ** 3).toFixed(2)), 2);
+  });
+
+  test("new card spending attracts interest from the next month", () => {
+    const card = debtAccount({ balance: 0, rate: 12, minimumPayment: 0, balanceAsOf: "2026-01" });
+    const spend: ExpenseEntry = { id: "s", name: "Shopping", category: "Personal", amount: 500, color: "#6c5ce7", recurring: false, date: "2026-02-10", accountId: card.id };
+    const months = { "2026-02": { ...emptyMonth, expenses: [spend] } };
+
+    expect(rollForwardDebtBalances({ accounts: [card], months, currentMonthKey: "2026-02" })[0].balance).toBe(500);
+    expect(rollForwardDebtBalances({ accounts: [card], months, currentMonthKey: "2026-03" })[0].balance).toBeCloseTo(500 * (1 + monthlyRateFromAnnual(12)), 2);
+  });
+
   test("uses the promo rate for elapsed months while an intro window is active", () => {
     const card = debtAccount({ balance: 1000, rate: 24.9, promoRate: 0, promoMonths: 12, minimumPayment: 100, balanceAsOf: "2026-01" });
+    const months = { ...paid("2026-02", 100), ...paid("2026-03", 100) };
 
-    const [rolled] = rollForwardDebtBalances({ accounts: [card], months: {}, currentMonthKey: "2026-03" });
+    const [rolled] = rollForwardDebtBalances({ accounts: [card], months, currentMonthKey: "2026-03" });
 
     expect(rolled.balance).toBe(800);
   });
 
-  test("linked ledger payments replace the scheduled payment for their month", () => {
+  test("an overpayment reduces the debt by the real amount", () => {
     const card = debtAccount({ balance: 1000, minimumPayment: 100, balanceAsOf: "2026-01" });
-    const months = {
-      // An overpayment in February replaces the £100 schedule — it does not stack on top.
-      "2026-02": { ...emptyMonth, expenses: [linkedPayment(300, card.id)] },
-    };
 
-    const [rolled] = rollForwardDebtBalances({ accounts: [card], months, currentMonthKey: "2026-04" });
+    const [rolled] = rollForwardDebtBalances({ accounts: [card], months: paid("2026-02", 300), currentMonthKey: "2026-04" });
 
-    // Feb: 1000 - 300 = 700, Mar + Apr scheduled: 700 - 100 - 100 = 500.
-    expect(rolled.balance).toBe(500);
-  });
-
-  test("importing the regular payment does not double-count against the schedule", () => {
-    const card = debtAccount({ balance: 1000, minimumPayment: 100, balanceAsOf: "2026-01" });
-    const months = {
-      "2026-02": { ...emptyMonth, expenses: [linkedPayment(100, card.id)] },
-    };
-
-    const [rolled] = rollForwardDebtBalances({ accounts: [card], months, currentMonthKey: "2026-02" });
-
-    expect(rolled.balance).toBe(900);
+    expect(rolled.balance).toBe(700);
   });
 
   test("sums multiple linked payments in the same month and ignores other accounts' links", () => {
@@ -228,20 +262,11 @@ test.describe("debt balance roll-forward", () => {
     expect(rolled.balance).toBe(800);
   });
 
-  test("leaves accounts without a scheduled payment or linked payments untouched", () => {
-    const card = debtAccount({ balance: 1000, rate: 24.9, minimumPayment: 0, balanceAsOf: "2025-01" });
-
-    const [rolled] = rollForwardDebtBalances({ accounts: [card], months: {}, currentMonthKey: "2026-04" });
-
-    // No payment set up: the balance stays a static snapshot instead of silently growing.
-    expect(rolled.balance).toBe(1000);
-    expect(rolled).toBe(card);
-  });
-
   test("floors the balance at zero once the debt is cleared", () => {
     const card = debtAccount({ balance: 250, minimumPayment: 100, balanceAsOf: "2026-01" });
+    const months = { ...paid("2026-02", 100), ...paid("2026-03", 100), ...paid("2026-04", 100) };
 
-    const [rolled] = rollForwardDebtBalances({ accounts: [card], months: {}, currentMonthKey: "2026-08" });
+    const [rolled] = rollForwardDebtBalances({ accounts: [card], months, currentMonthKey: "2026-08" });
 
     expect(rolled.balance).toBe(0);
   });
@@ -306,8 +331,11 @@ test.describe("promo window countdown", () => {
   test("roll-forward starts charging APR the month the 0% window ends", () => {
     // 2 months of 0% entered in January: Feb and Mar are free, Apr is charged.
     const card = debtAccount({ balance: 1000, rate: 12, promoMonths: 2, promoAsOf: "2026-01", minimumPayment: 100, balanceAsOf: "2026-01" });
+    const months = Object.fromEntries(
+      ["2026-02", "2026-03", "2026-04"].map((monthKey) => [monthKey, { ...emptyMonth, expenses: [linkedPayment(100, card.id, `p-${monthKey}`)] }]),
+    );
 
-    const [rolled] = rollForwardDebtBalances({ accounts: [card], months: {}, currentMonthKey: "2026-04" });
+    const [rolled] = rollForwardDebtBalances({ accounts: [card], months, currentMonthKey: "2026-04" });
 
     const afterMar = 800;
     const afterApr = afterMar * (1 + monthlyRateFromAnnual(12)) - 100;

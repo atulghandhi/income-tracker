@@ -561,8 +561,53 @@ type RawPayment = SubscriptionPayment & {
   dayOfMonth: number;
 };
 
+// Payees are grouped by the name on the row. A name the user changed in one month only would split
+// one subscription into two histories, so names that share the same original bank text are joined,
+// under whichever name the payee carries most often.
+function payeeKeys(state: LedgerState): Map<string, string> {
+  const parent = new Map<string, string>();
+  const find = (key: string): string => {
+    let root = key;
+    while (parent.get(root) && parent.get(root) !== root) root = parent.get(root)!;
+    parent.set(key, root);
+    return root;
+  };
+  const union = (a: string, b: string) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(rb, ra);
+  };
+  const uses = new Map<string, number>();
+  for (const month of Object.values(state.months)) {
+    if (!month || !Array.isArray(month.expenses)) continue;
+    for (const expense of month.expenses) {
+      const nameKey = canonicalizeMerchant(expense.name);
+      if (!nameKey) continue;
+      uses.set(nameKey, (uses.get(nameKey) ?? 0) + 1);
+      if (!parent.has(nameKey)) parent.set(nameKey, nameKey);
+      const bankKey = expense.imported?.originalDescription ? canonicalizeMerchant(expense.imported.originalDescription) : "";
+      // Short or generic bank text ("card payment") says nothing about who was paid.
+      if (bankKey.replace(/[^a-z]/g, "").length >= 4) {
+        const tag = `bank:${bankKey}`;
+        if (!parent.has(tag)) parent.set(tag, tag);
+        union(tag, nameKey);
+      }
+    }
+  }
+  const best = new Map<string, string>();
+  for (const nameKey of uses.keys()) {
+    const root = find(nameKey);
+    const current = best.get(root);
+    if (!current || (uses.get(nameKey) ?? 0) > (uses.get(current) ?? 0)) best.set(root, nameKey);
+  }
+  const keys = new Map<string, string>();
+  for (const nameKey of uses.keys()) keys.set(nameKey, best.get(find(nameKey)) ?? nameKey);
+  return keys;
+}
+
 function collectPayments(state: LedgerState, today: string): Map<string, RawPayment[]> {
   const groups = new Map<string, RawPayment[]>();
+  const payee = payeeKeys(state);
   for (const [monthKey, month] of Object.entries(state.months)) {
     if (!month || !Array.isArray(month.expenses)) continue;
     for (const expense of month.expenses) {
@@ -576,8 +621,9 @@ function collectPayments(state: LedgerState, today: string): Map<string, RawPaym
       const date = dated ? expense.date! : `${monthKey}-01`;
       // Nothing from the future: auto-seeded rows for later this month are expectations.
       if (date > today) continue;
-      const key = canonicalizeMerchant(expense.name);
-      if (!key) continue;
+      const nameKey = canonicalizeMerchant(expense.name);
+      if (!nameKey) continue;
+      const key = payee.get(nameKey) ?? nameKey;
       const list = groups.get(key) ?? [];
       list.push({
         date,

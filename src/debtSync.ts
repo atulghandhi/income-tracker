@@ -87,6 +87,7 @@ function sameExpense(a: ExpenseEntry, b: ExpenseEntry): boolean {
     a.date === b.date &&
     a.debtAccountId === b.debtAccountId &&
     a.scheduledPayment === b.scheduledPayment &&
+    Boolean(a.planned) === Boolean(b.planned) &&
     a.seededFrom === b.seededFrom
   );
 }
@@ -155,6 +156,7 @@ function syncMonth(
           recurring: true,
           debtAccountId: account.id,
           scheduledPayment: true,
+          planned: true,
           seededFrom: undefined,
           imported: undefined,
           date: dueDateIn(monthKey, account.dueDay),
@@ -169,6 +171,7 @@ function syncMonth(
           date: dueDateIn(monthKey, account.dueDay),
           debtAccountId: account.id,
           scheduledPayment: true,
+          planned: true,
           // Paid out of the default money account (usually the current account) unless moved; with
           // no money account, from the debt itself, so only the debt side counts.
           accountId: payFromAccountId ?? account.id,
@@ -195,7 +198,7 @@ export function syncScheduledDebtPayments(state: LedgerState, currentMonthKey = 
     hasScheduled || Object.values(state.months).some((month) => month.expenses.some((expense) => expense.scheduledPayment));
   if (!hasPlaceholders) return state;
 
-  const live = deriveLiveAccounts({ accounts: state.accounts, months: state.months, currentMonthKey });
+  const live = deriveLiveAccounts({ accounts: state.accounts, months: state.months, currentMonthKey, autoConfirmPlans: state.autoConfirmPlans });
   const liveBalanceById = new Map(live.map((account) => [account.id, Math.max(0, Number(account.balance) || 0)]));
 
   let changed = false;

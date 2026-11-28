@@ -1598,3 +1598,10 @@ body.hasFloatingDone .widgetGrid.isEditing {
 @media (prefers-reduced-motion: reduce) {
   .floatingLayoutDone { animation: none; }
 }
+
+/* A plan's clock is status, not a hover action: always on show. */
+@media (hover: hover) and (pointer: fine) {
+  .financeRow .rowActions .planButton {
+    opacity: 1;
+  }
+}

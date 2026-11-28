@@ -30,6 +30,10 @@ export type CsvImportRow = {
   // For debt-payment rows: which debt account this payment reduces. Optional — unlinked
   // debt payments still import as expenses, they just don't feed the balance roll-forward.
   debtAccountId?: string;
+  // For transfer rows: the user's other account the money went to (amount < 0) or came from
+  // (amount > 0). Linked transfers import and move both balances; unlinked ones are skipped. ""
+  // means the user chose Not tracked.
+  transferAccountId?: string;
   // The entry already in the ledger that this bank row is the real version of (a planned salary,
   // a row typed by hand). Importing the row removes that entry so the money counts once. See
   // dedupe.ts.
@@ -236,7 +240,7 @@ type BuildImportRowOptions = {
   amount: number;
   bankCategory: string;
   state: LedgerState;
-  existingHashes: Set<string>;
+  existingHashes: ExistingHashes;
   // Stable provider transaction ID (OFX FITID, FinanceKit/feed transaction ID). When
   // present it becomes the dedupe key — stronger than date|description|amount.
   externalId?: string;
@@ -259,7 +263,7 @@ export function buildImportRow({
   const suggestion = suggestCategory(description, amount, state.categoryRules, bankCategory);
   const hash = externalId ? `ext-${externalId.replace(/[^a-zA-Z0-9_-]/g, "")}` : createTransactionHash(date, description, amount);
   const fallbackHash = createTransactionHash(date, description, amount);
-  const duplicate = existingHashes.has(hash) || existingHashes.has(fallbackHash);
+  const duplicate = existingHashes.consume(hash, fallbackHash);
   const kind = suggestion.kind;
   // A name the user renamed everywhere wins over the cleaned bank text.
   const cleanName = cleanMerchantName(description) || description;
@@ -751,17 +755,39 @@ function tokenSetSimilarity(description: string, pattern: string): number {
   return unionSize > 0 ? overlap / unionSize : 0;
 }
 
-export function collectExistingTransactionHashes(state: LedgerState): Set<string> {
-  const hashes = new Set<string>();
+// Fingerprints already in the ledger, counted. Each row of a file uses one up, so the second of
+// two identical coffees on one day is new when the ledger holds only the first, and both are
+// duplicates when it holds both.
+export class ExistingHashes {
+  private counts = new Map<string, number>();
+
+  add(hash: string) {
+    this.counts.set(hash, (this.counts.get(hash) ?? 0) + 1);
+  }
+
+  // True when this fingerprint (or the fallback) is still unused in the ledger; uses it up.
+  consume(hash: string, fallback?: string): boolean {
+    for (const key of fallback && fallback !== hash ? [hash, fallback] : [hash]) {
+      const left = this.counts.get(key) ?? 0;
+      if (left > 0) {
+        this.counts.set(key, left - 1);
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+export function collectExistingTransactionHashes(state: LedgerState): ExistingHashes {
+  const hashes = new ExistingHashes();
+  const addEntry = (imported: string | undefined, date: string | undefined, label: string, signedAmount: number) => {
+    const typed = date ? createTransactionHash(date, label, signedAmount) : undefined;
+    if (imported) hashes.add(imported);
+    if (typed && typed !== imported) hashes.add(typed);
+  };
   Object.values(state.months).forEach((month) => {
-    month.incomes.forEach((income) => {
-      if (income.imported?.hash) hashes.add(income.imported.hash);
-      if (income.date) hashes.add(createTransactionHash(income.date, income.source, income.amount));
-    });
-    month.expenses.forEach((expense) => {
-      if (expense.imported?.hash) hashes.add(expense.imported.hash);
-      if (expense.date) hashes.add(createTransactionHash(expense.date, expense.name, -Math.abs(expense.amount)));
-    });
+    month.incomes.forEach((income) => addEntry(income.imported?.hash, income.date, income.source, income.amount));
+    month.expenses.forEach((expense) => addEntry(expense.imported?.hash, expense.date, expense.name, -Math.abs(expense.amount)));
   });
   return hashes;
 }

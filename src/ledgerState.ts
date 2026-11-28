@@ -10,6 +10,7 @@ import { syncLinkedGoals, linkSavingsTransfers } from "./accountLinks";
 import { assignMissingAccounts, distinctAccountColors, isoToday } from "./accountFlow";
 import { normalizeAllocationSettings } from "./allocate";
 import { syncScheduledDebtPayments } from "./debtSync";
+import { PLANNED_SCHEMA_VERSION, migrateToPlannedModel } from "./planMigration";
 import {
   CURRENT_SCHEMA_VERSION,
   clampDueDay,
@@ -20,7 +21,9 @@ import {
   currencyOptions,
   getMonthKey,
   isValidMonthKey,
+  monthsBetween,
   seedMonthFromPrevious,
+  shiftMonth,
 } from "./finance";
 import { tidyImportedNames } from "./importer";
 import { normalizeInsightsState } from "./insightsState";
@@ -66,7 +69,12 @@ function keepExtras<T extends object>(raw: unknown, normalized: T, drop: string[
 // Loaded state gets the same scheduled-debt-payment sync as every edit, so a new month opened
 // on load already carries this month's planned payments.
 export function normalizeState(rawState: Partial<LedgerState>): LedgerState {
-  return syncLedgerLinks(normalizeStateFields(rawState));
+  const fields = normalizeStateFields(rawState);
+  // v10 → v11: plans and actuals. Ledgers from before get their future rows marked as plans and
+  // their debts rebased, so nothing on screen moves. See planMigration.ts.
+  const fromVersion = Number(rawState?.schemaVersion) || 0;
+  const migrated = fromVersion < PLANNED_SCHEMA_VERSION && Object.keys(fields.months).length ? migrateToPlannedModel(fields) : fields;
+  return syncLedgerLinks(migrated);
 }
 
 // The cross-page sync every change goes through: savings transfers linked, scheduled debt
@@ -109,15 +117,7 @@ export function normalizeStateFields(rawState: Partial<LedgerState>): LedgerStat
   const storedMonth = typeof state.selectedMonth === "string" && state.selectedMonth ? state.selectedMonth : fallback.selectedMonth;
   const selectedMonth = getMonthKey();
   const months = tidyImportedNames(normalizeMonths(state.months, fallback.months));
-  const normalizedMonths = months[selectedMonth]
-    ? months
-    : {
-        ...months,
-        [selectedMonth]: seedMonthFromPrevious(months[storedMonth], {
-          fromMonthKey: storedMonth,
-          toMonthKey: selectedMonth,
-        }),
-      };
+  const normalizedMonths = months[selectedMonth] ? months : fillMonthsUpTo(months, storedMonth, selectedMonth);
 
   const currency: CurrencyCode = currencyOptions.some((option) => option.code === state.currency) ? state.currency : fallback.currency;
 
@@ -141,6 +141,7 @@ export function normalizeStateFields(rawState: Partial<LedgerState>): LedgerStat
       // Distinct colours, so each account's dot in the ledger can only mean one account.
       accounts: distinctAccountColors(normalizeAccounts(state)),
       defaultAccountId: typeof state.defaultAccountId === "string" ? state.defaultAccountId : null,
+      ...(state.autoConfirmPlans ? { autoConfirmPlans: true } : {}),
       assumedInvestmentReturn: Number.isFinite(state.assumedInvestmentReturn)
         ? Math.max(-50, Math.min(50, state.assumedInvestmentReturn as number))
         : fallback.assumedInvestmentReturn,
@@ -169,6 +170,26 @@ function normalizeKnownCreditScore(raw: unknown): { knownCreditScore?: KnownCred
   const score = Number(value.score);
   if (!Number.isFinite(score) || score < min || score > max) return {};
   return { knownCreditScore: { score: Math.round(score), scale: value.scale, updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : new Date().toISOString() } };
+}
+
+// Seeds every month from the last one worked in up to the current one, in order, so a few months
+// away leaves those months holding their plans (rent, salary, bills) rather than nothing. Each
+// month is seeded from the one before it. Only the most recent MAX_FILLED_MONTHS are filled.
+const MAX_FILLED_MONTHS = 24;
+
+export function fillMonthsUpTo(months: LedgerState["months"], fromMonthKey: string, toMonthKey: string): LedgerState["months"] {
+  if (months[toMonthKey]) return months;
+  if (!isValidMonthKey(fromMonthKey) || fromMonthKey >= toMonthKey || !months[fromMonthKey]) {
+    return { ...months, [toMonthKey]: seedMonthFromPrevious(months[fromMonthKey], { fromMonthKey, toMonthKey }) };
+  }
+  const gap = monthsBetween(fromMonthKey, toMonthKey);
+  const next = { ...months };
+  let sourceKey = fromMonthKey;
+  for (let key = gap > MAX_FILLED_MONTHS ? shiftMonth(toMonthKey, 1 - MAX_FILLED_MONTHS) : shiftMonth(fromMonthKey, 1); key <= toMonthKey; key = shiftMonth(key, 1)) {
+    if (!next[key]) next[key] = seedMonthFromPrevious(next[sourceKey], { fromMonthKey: sourceKey, toMonthKey: key });
+    sourceKey = key;
+  }
+  return next;
 }
 
 function normalizeMonths(months: LedgerState["months"] | undefined, fallback: LedgerState["months"]): LedgerState["months"] {

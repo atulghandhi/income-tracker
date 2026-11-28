@@ -167,6 +167,8 @@ function buildMonth(spec: Spec, monthKey: string, monthIndex: number, isCurrent:
     color: colors[index % colors.length],
     recurring: income.recurring ?? true,
     date: clampDay(monthKey, income.day),
+    // Later this month it has not happened yet: a plan.
+    ...(isCurrent && income.day > todayDay ? { planned: true } : {}),
   }));
   const rows = [...spec.expenses, ...(isCurrent ? spec.currentOnly : spec.pastOnly)];
   const expenses: ExpenseEntry[] = rows
@@ -180,6 +182,7 @@ function buildMonth(spec: Spec, monthKey: string, monthIndex: number, isCurrent:
       color: colors[(index + 2) % colors.length],
       recurring: expense.recurring ?? true,
       date: clampDay(monthKey, expense.day),
+      ...(isCurrent && expense.day > todayDay ? { planned: true } : {}),
       categorySource: "user" as const,
     }));
   return { incomes, expenses, note: isCurrent ? "Sample data — edit or clear anything." : "" };

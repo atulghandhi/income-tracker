@@ -116,15 +116,21 @@ import {
   countedFlowFor,
   defaultAccountId,
   distinctAccountColors,
+  entryDate,
   guessAccountId,
   isoToday,
   nextAccountColor,
   nextAccountId,
   pickAccountColor,
+  uncountedReason,
+  type UncountedReason,
 } from "./accountFlow";
 import { goalPlanInputs } from "./accountLinks";
 import { matchDebtPaymentRows, skipScheduledPayment } from "./debtSync";
 import { applyRecurringFlag } from "./recurrence";
+import { duePlans, markPlansPaid, paidPatch } from "./plans";
+import { DuePlansCard, PlanSettingsPanel } from "./PlansPanels";
+import { checkTransferRow, linkTransferRows, replacedTransferEntry, transferAccountChoices, transferLeg, transferShape } from "./transferLinks";
 import { findLedgerDuplicates, keepDuplicateGroupApart, keepRowApart, matchLedgerEntries, mergeDuplicateGroup, removeEntries, replacedEntryFor, type DuplicateGroup } from "./dedupe";
 import {
   deleteSubscription,
@@ -312,6 +318,10 @@ import type {
   SavingsGoal,
   TransactionKind,
 } from "./types";
+
+
+// The day the "plans past their date" card was dismissed; it stays away for the rest of that day.
+const DUE_PLANS_DISMISSED_KEY = "it_due_plans_dismissed";
 
 type ProjectionView = "overview" | "category" | "month";
 
@@ -853,6 +863,13 @@ function App() {
   const [installDismissed, setInstallDismissed] = useState(() => readFlag(INSTALL_DISMISSED_KEY));
   const [visitCount] = useState(() => recordVisit());
   const [statementNotify, setStatementNotify] = useState<StatementNotifyPref>(() => readStatementNotifyPref());
+  const [duePlansDismissed, setDuePlansDismissed] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(DUE_PLANS_DISMISSED_KEY);
+    } catch {
+      return null;
+    }
+  });
 
   function setBankSlug(slug: string) {
     setBankSlugState(slug);
@@ -889,7 +906,7 @@ function App() {
   // Starts empty so nothing flashes on load — the toast effect ignores empty values.
   const [toast, setToast] = useState("");
   // Brief pill naming the account a transaction now belongs to, in that account's colour.
-  const [accountToast, setAccountToast] = useState<{ name: string; color: string; stamp: number } | null>(null);
+  const [accountToast, setAccountToast] = useState<{ name: string; color: string; stamp: number; note?: string } | null>(null);
   const [draggingExpenseId, setDraggingExpenseId] = useState<string | null>(null);
   const [groupingSourceId, setGroupingSourceId] = useState<string | null>(null);
   const [dropPreview, setDropPreview] = useState<ExpenseDropPreview>(null);
@@ -1019,6 +1036,12 @@ function App() {
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
   }, []);
 
+  function setAutoConfirmPlans(on: boolean) {
+    updateLedger((current) => ({ ...current, autoConfirmPlans: on || undefined }));
+    track("plans_auto", { on });
+    setToast(on ? "Plans now count as paid on their date" : "Plans wait to be marked paid or imported");
+  }
+
   async function changeStatementNotify(on: boolean) {
     if (!on) {
       writeStatementNotifyPref("off");
@@ -1079,8 +1102,8 @@ function App() {
   // months ago shows what's left after the scheduled (or linked) payments, and "12 months
   // interest-free" reads 11 a month later, not the stale snapshot.
   const effectiveAccounts = useMemo(
-    () => deriveLiveAccounts({ accounts: ledger.accounts, months: ledger.months }),
-    [ledger.accounts, ledger.months],
+    () => deriveLiveAccounts({ accounts: ledger.accounts, months: ledger.months, autoConfirmPlans: ledger.autoConfirmPlans }),
+    [ledger.accounts, ledger.months, ledger.autoConfirmPlans],
   );
   const debtSummary = useMemo(() => calculateDebtSummary(effectiveAccounts), [effectiveAccounts]);
   const assetSummary = useMemo(() => calculateAssetSummary(effectiveAccounts), [effectiveAccounts]);
@@ -2119,6 +2142,13 @@ function App() {
     return ledger.selectedMonth === getMonthKey() ? isoToday() : undefined;
   }
 
+  // A row typed into a future month, or dated after today, has not happened yet: it is a plan.
+  function newEntryTiming(date?: string): { date?: string; planned?: true } {
+    const resolved = date ?? newEntryDate();
+    const future = resolved ? resolved > isoToday() : ledger.selectedMonth > getMonthKey();
+    return { date: resolved, ...(future ? { planned: true as const } : {}) };
+  }
+
   // Clicking a transaction's dot moves it to the next account; its money moves with it.
   function cycleEntryAccount(kind: "income" | "expense", id: string) {
     const entry =
@@ -2128,12 +2158,45 @@ function App() {
     if (!account) return;
     if (kind === "income") updateIncome(id, { accountId: account.id });
     else updateExpense(id, { accountId: account.id });
-    showAccountToast(account);
+    // Say so when the move changes no balance, rather than leave the user wondering.
+    const reason = entry ? uncountedReason(account, ledger.selectedMonth, entry, isoToday(), { autoConfirmPlans: ledger.autoConfirmPlans }) : null;
+    showAccountToast(
+      account,
+      reason
+        ? reason.kind === "planned"
+          ? "Balances unchanged: it's planned, so it moves money once paid"
+          : reason.kind === "future"
+            ? `Balances unchanged until ${formatShortDate(reason.date)}`
+            : `Balances unchanged: it's dated before ${account.name}'s balance was set`
+        : undefined,
+    );
   }
 
-  function showAccountToast(account: Account) {
+  function showAccountToast(account: Account, note?: string) {
     setToastVisible(false);
-    setAccountToast({ name: account.name, color: account.color, stamp: Date.now() });
+    setAccountToast({ name: account.name, color: account.color, stamp: Date.now(), note });
+  }
+
+  // Whether a row in the month on screen moves money now, and its plan clock if it is a plan.
+  function entryTiming(entry: IncomeEntry | ExpenseEntry): { uncounted: UncountedReason | null; plan: PlanState } {
+    const todayIso = isoToday();
+    const options = { autoConfirmPlans: ledger.autoConfirmPlans };
+    const date = entryDate(ledger.selectedMonth, entry);
+    const due = date <= todayIso;
+    return {
+      uncounted: uncountedReason(accountById.get(entry.accountId ?? ""), ledger.selectedMonth, entry, todayIso, options),
+      // With plans counting on their date, a due plan is as good as paid: no clock to click.
+      plan: entry.planned && !(due && ledger.autoConfirmPlans) ? { due, date } : null,
+    };
+  }
+
+  function markEntryPaid(kind: "income" | "expense", id: string) {
+    const entry = kind === "income" ? currentMonth.incomes.find((income) => income.id === id) : currentMonth.expenses.find((expense) => expense.id === id);
+    if (!entry) return;
+    if (kind === "income") updateIncome(id, paidPatch(entry as IncomeEntry));
+    else updateExpense(id, paidPatch(entry as ExpenseEntry));
+    track("plan_marked_paid", { scope: "one" });
+    setToast(entry.date && entry.date > isoToday() ? "Marked as paid today" : "Marked as paid");
   }
 
   function addIncome() {
@@ -2160,7 +2223,7 @@ function App() {
           amount,
           color: colors[month.incomes.length % colors.length],
           recurring: true,
-          date: newEntryDate(),
+          ...newEntryTiming(),
           accountId: guessAccountId(ledger, "income", incomeDraft.source),
         },
       ],
@@ -2200,7 +2263,7 @@ function App() {
           color: remembered?.category ? remembered.color : colors[(month.expenses.length + 2) % colors.length],
           recurring: remembered?.recurring ?? true,
           categorySource: remembered?.category ? ("rule" as const) : undefined,
-          date: newEntryDate(),
+          ...newEntryTiming(),
           accountId: guessAccountId(ledger, "expense", expenseDraft.name),
         },
       ],
@@ -2231,7 +2294,7 @@ function App() {
               amount: draft.amount,
               color: draft.color ?? colors[month.incomes.length % colors.length],
               recurring: draft.recurring,
-              date: draft.date ?? newEntryDate(),
+              ...newEntryTiming(draft.date),
               accountId: guessAccountId(ledger, "income", draft.description),
             },
           ],
@@ -2248,7 +2311,7 @@ function App() {
             category: draft.category === "Unsorted" ? "" : draft.category,
             color: draft.color ?? colors[(month.expenses.length + 2) % colors.length],
             recurring: draft.recurring,
-            date: draft.date ?? newEntryDate(),
+            ...newEntryTiming(draft.date),
             accountId: guessAccountId(ledger, "expense", draft.description),
             categorySource: draft.category && draft.category !== "Unsorted" ? draft.categorySource : undefined,
           },
@@ -3148,7 +3211,7 @@ function App() {
     });
     setImportReview({
       fileName: BANK_FEED_SOURCE_NAME,
-      rows: matchLedgerEntries(matchDebtPaymentRows(review.rows, effectiveAccounts, moneyFormatter), ledger, moneyFormatter),
+      rows: linkReviewTransfers(matchLedgerEntries(matchDebtPaymentRows(review.rows, effectiveAccounts, moneyFormatter), ledger, moneyFormatter), suggestImportAccount(false)),
       errors: [],
       totalRows: review.total,
       signInverted: false,
@@ -3197,6 +3260,12 @@ function App() {
     return defaultAccountId(ledger);
   }
 
+  // Transfers between the user's own accounts: linked to the other account where one is known,
+  // and checked against the ledger for the same transfer from the other statement.
+  function linkReviewTransfers(rows: CsvImportRow[], importAccountId: string | undefined): CsvImportRow[] {
+    return linkTransferRows(rows, { accounts: ledger.accounts, importAccountId, rules: ledger.categoryRules, months: ledger.months });
+  }
+
   // Shared inlet for every capture path (file upload, PDF statement, paste). Parses
   // whatever format arrives, opens the review, and — when the user opted in — asks
   // the AI backstop to upgrade the low-confidence rows in the background.
@@ -3220,7 +3289,10 @@ function App() {
     const format: ImportFormat = source.kind === "pdf" ? "pdf" : importSourceOf(sourceName);
     setImportReview({
       fileName: sourceName,
-      rows: matchLedgerEntries(matchDebtPaymentRows(result.rows, effectiveAccounts, moneyFormatter), ledger, moneyFormatter),
+      rows: linkReviewTransfers(
+        matchLedgerEntries(matchDebtPaymentRows(result.rows, effectiveAccounts, moneyFormatter), ledger, moneyFormatter),
+        suggestImportAccount(Boolean(result.signInverted)),
+      ),
       errors: result.errors,
       totalRows: result.totalRows,
       signInverted: Boolean(result.signInverted),
@@ -3305,6 +3377,26 @@ function App() {
         ),
       };
     });
+    // Linking or unlinking a transfer (or turning a row into one) re-checks it against the ledger.
+    if (patch.kind !== undefined || patch.transferAccountId !== undefined) {
+      setImportReview((current) => {
+        if (!current) return current;
+        const row = current.rows.find((item) => item.id === id);
+        if (!row) return current;
+        let next = row;
+        if (row.kind !== "transfer") {
+          next = row.transferAccountId !== undefined ? { ...row, transferAccountId: undefined } : row;
+        } else if (row.transferAccountId === "") {
+          next = { ...row, include: false, duplicate: false, replaces: undefined, note: "Not tracked — skipped, saved as a transfer" };
+        } else if (row.transferAccountId && current.accountId) {
+          const other = ledger.accounts.find((account) => account.id === row.transferAccountId);
+          next = checkTransferRow(row, current.accountId, ledger.months, other?.name ?? "your other account");
+        } else {
+          next = linkReviewTransfers([row], current.accountId)[0];
+        }
+        return next === row ? current : { ...current, rows: current.rows.map((item) => (item.id === id ? next : item)) };
+      });
+    }
   }
 
   // "Keep both": the bank row no longer replaces the entry it was paired with.
@@ -3317,7 +3409,8 @@ function App() {
       if (!current) return current;
       return {
         ...current,
-        rows: current.rows.map((row) => ({ ...row, include })),
+        // An unlinked transfer has nowhere to go, so "select all" leaves it out.
+        rows: current.rows.map((row) => ({ ...row, include: include && !(row.kind === "transfer" && !row.transferAccountId) })),
       };
     });
   }
@@ -3395,7 +3488,10 @@ function App() {
 
   function confirmCsvImport() {
     if (!importReview) return;
-    const rowsToImport = importReview.rows.filter((row) => row.include && row.kind !== "transfer");
+    const importAccountId = importReview.accountId;
+    // Transfers linked to another of the user's accounts import (and move both balances).
+    const isLinkedTransfer = (row: CsvImportRow) => row.kind === "transfer" && Boolean(row.transferAccountId) && Boolean(importAccountId);
+    const rowsToImport = importReview.rows.filter((row) => row.include && (row.kind !== "transfer" || isLinkedTransfer(row)));
     // Rows flagged as transfers between the user's own accounts: never imported, but their
     // payee patterns are saved so future imports auto-skip them and existing matches are swept.
     const transferRows = importReview.rows.filter((row) => row.kind === "transfer");
@@ -3407,7 +3503,9 @@ function App() {
     const batchId = createId("batch");
     const importedAt = new Date().toISOString();
     const transactionRefs: ImportedTransactionRef[] = [];
-    const replacedCount = new Set(rowsToImport.filter((row) => replacedEntryFor(ledger.months, row)).map((row) => row.replaces!.entryId)).size;
+    const replacedCount = new Set(
+      rowsToImport.filter((row) => (row.kind === "transfer" ? replacedTransferEntry(ledger.months, row) : replacedEntryFor(ledger.months, row))).map((row) => row.replaces!.entryId),
+    ).size;
 
     updateLedger((current) => {
       let months = { ...current.months };
@@ -3415,9 +3513,10 @@ function App() {
       // the bank row takes their place, so the month counts it once.
       const replaced = new Map<string, NonNullable<CsvImportRow["replaces"]>>();
 
+      const byId = new Map(current.accounts.map((account) => [account.id, account]));
       rowsToImport.forEach((row, index) => {
         const month = months[row.monthKey] ?? seedMonthFromPrevious();
-        const planned = replacedEntryFor(current.months, row);
+        const planned = row.kind === "transfer" ? replacedTransferEntry(current.months, row) : replacedEntryFor(current.months, row);
         const imported: ImportedTransactionMeta = {
           batchId,
           fileName: importReview.fileName,
@@ -3434,6 +3533,45 @@ function App() {
         // A replaced entry hands on its repeat flag: next month still expects this payment.
         const repeats = planned ? Boolean(planned.seededFrom) || planned.recurring !== false : false;
         const keptApart = row.keptApartFrom ? [row.keptApartFrom] : undefined;
+
+        if (isLinkedTransfer(row)) {
+          // Stored the same way whichever statement it came from (transferLinks.ts).
+          const shape = transferShape(transferLeg(row, importAccountId!, row.transferAccountId!), byId);
+          const name = row.name.trim() || row.description;
+          if (shape.kind === "income") {
+            const entry: IncomeEntry = {
+              id: createId("income"),
+              source: name,
+              amount: Math.abs(row.amount),
+              color: row.color || colors[index % colors.length],
+              recurring: repeats,
+              date: row.date,
+              imported,
+              accountId: shape.accountId,
+              fromAccountId: shape.fromAccountId,
+              categorySource: row.categorySource,
+            };
+            months[row.monthKey] = { ...month, incomes: [...month.incomes, entry] };
+            transactionRefs.push({ monthKey: row.monthKey, entryId: entry.id, kind: "income" });
+          } else {
+            const entry: ExpenseEntry = {
+              id: createId("expense"),
+              name,
+              amount: Math.abs(row.amount),
+              category: "Transfers",
+              color: row.color || colors[(index + 2) % colors.length],
+              recurring: repeats,
+              date: row.date,
+              imported,
+              accountId: shape.accountId,
+              toAccountId: shape.toAccountId,
+              categorySource: row.categorySource,
+            };
+            months[row.monthKey] = { ...month, expenses: [...month.expenses, entry] };
+            transactionRefs.push({ monthKey: row.monthKey, entryId: entry.id, kind: "expense" });
+          }
+          return;
+        }
 
         if (row.kind === "income") {
           const entry: IncomeEntry = {
@@ -3756,7 +3894,7 @@ function App() {
             amount,
             color: colors[month.incomes.length % colors.length],
             recurring: true,
-            date: newEntryDate(),
+            ...newEntryTiming(),
             accountId: guessAccountId(ledger, "income", source),
           },
         ],
@@ -4866,6 +5004,36 @@ function App() {
                 )}
               </div>
 
+              {(() => {
+                const due = duePlans(ledger);
+                if (!due.length || duePlansDismissed === isoToday()) return null;
+                const otherMonths = [...new Set(due.map((plan) => plan.monthKey))].filter((key) => key !== ledger.selectedMonth).sort();
+                const monthsLabel = otherMonths.length
+                  ? [...new Set(due.map((plan) => plan.monthKey))].sort().map((key) => formatMonth(key).replace(/ \d{4}$/, "")).join(", ").replace(/, ([^,]*)$/, " and $1")
+                  : undefined;
+                return (
+                  <DuePlansCard
+                    plans={due}
+                    monthsLabel={monthsLabel}
+                    onMarkAll={() => {
+                      updateLedger((current) => markPlansPaid(current, duePlans(current)));
+                      track("plan_marked_paid", { scope: "all" });
+                      setToast(due.length === 1 ? "Marked as paid" : `${due.length} marked as paid`);
+                    }}
+                    onAlways={() => setAutoConfirmPlans(true)}
+                    onDismiss={() => {
+                      const today = isoToday();
+                      setDuePlansDismissed(today);
+                      try {
+                        localStorage.setItem(DUE_PLANS_DISMISSED_KEY, today);
+                      } catch {
+                        // Storage unavailable; the card returns next load.
+                      }
+                    }}
+                  />
+                );
+              })()}
+
               {statementNotify === null &&
                 ledger.importBatches.length > 0 &&
                 notificationsSupported() &&
@@ -4916,6 +5084,8 @@ function App() {
                             key={income.id}
                             income={income}
                             account={accountById.get(income.accountId ?? "")}
+                            {...entryTiming(income)}
+                            onMarkPaid={() => markEntryPaid("income", income.id)}
                             onCycleAccount={() => cycleEntryAccount("income", income.id)}
                             privacy={ledger.privacyMode}
                             symbol={currencySymbol}
@@ -5148,6 +5318,8 @@ function App() {
                                   key={expense.id}
                                   expense={expense}
                                   account={accountById.get(expense.accountId ?? "")}
+                                  {...entryTiming(expense)}
+                                  onMarkPaid={() => markEntryPaid("expense", expense.id)}
                                   onCycleAccount={() => cycleEntryAccount("expense", expense.id)}
                                   privacy={ledger.privacyMode}
                                   formatter={moneyFormatter}
@@ -5672,6 +5844,8 @@ function App() {
                 </article>
 
               <div className="settingsRow">
+                <div className="settingsStack">
+                  <PlanSettingsPanel autoConfirm={Boolean(ledger.autoConfirmPlans)} onChange={setAutoConfirmPlans} />
                   <MonthlyReminderPanel
                     bankSlug={bankSlug}
                     onBankChange={setBankSlug}
@@ -5690,11 +5864,12 @@ function App() {
                         : undefined
                     }
                   />
+                </div>
               <article className="settingsPanel transferRulesPanel">
                 <PanelTitle title="Transfer rules" icon={<Repeat size={17} />} />
                 <p className="panelSubcopy">
-                  Money moving between your own accounts isn’t income or spending. Mark a payee as a transfer during import — or add one
-                  here — and it’s skipped on every future import and removed from your ledger.
+                  Money moving between your own accounts. Mark a payee as a transfer during import and pick the other account: both
+                  balances move, and the next statement links it for you. A payee with no account picked is skipped on future imports.
                 </p>
                 <div className="transferRuleAdd">
                   <input
@@ -5716,7 +5891,10 @@ function App() {
                     items={[...transferRules].sort((a, b) => b.createdAt.localeCompare(a.createdAt))}
                     renderItem={(rule) => (
                       <li key={rule.id}>
-                        <span>{rule.pattern}</span>
+                        <span>
+                          {rule.pattern}
+                          {rule.transferAccountId && accountNameById.get(rule.transferAccountId) ? ` ↔ ${accountNameById.get(rule.transferAccountId)}` : ""}
+                        </span>
                         <button
                           className="iconButton"
                           type="button"
@@ -6014,9 +6192,10 @@ function App() {
         )}
 
         {accountToast && (
-          <div className="statusToast accountToast" role="status" aria-live="polite" key={accountToast.stamp}>
+          <div className={accountToast.note ? "statusToast accountToast hasNote" : "statusToast accountToast"} role="status" aria-live="polite" key={accountToast.stamp}>
             <span className="accountToastDot" style={{ background: accountToast.color }} />
             {accountToast.name}
+            {accountToast.note && <small>{accountToast.note}</small>}
           </div>
         )}
 
@@ -6027,7 +6206,22 @@ function App() {
             debtAccounts={ledger.accounts.filter((account) => account.accountClass === "debt")}
             accounts={ledger.accounts}
             formatter={moneyFormatter}
-            onAccountChange={(accountId) => setImportReview((current) => (current ? { ...current, accountId } : current))}
+            onAccountChange={(accountId) =>
+              setImportReview((current) =>
+                current
+                  ? {
+                      ...current,
+                      accountId,
+                      // A transfer to the account now being imported is not a transfer to itself.
+                      rows: linkReviewTransfers(
+                        current.rows.map((row) => (row.kind === "transfer" && row.transferAccountId === accountId ? { ...row, transferAccountId: undefined, include: false } : row)),
+                        accountId,
+                      ),
+                    }
+                  : current,
+              )
+            }
+            transferAccounts={transferAccountChoices(ledger.accounts, importReview.accountId)}
             onClose={() => {
               feedRowMapRef.current = null; // cancelled feed reviews stay staged
               setImportReview(null);
@@ -6675,10 +6869,13 @@ function ImportReviewModal({
   onKeepApart,
   onBulkCategory,
   onConfirm,
+  transferAccounts,
 }: {
   review: ImportReviewState;
   categoryOptions: string[];
   debtAccounts: Account[];
+  // The user's other money accounts a transfer row can be linked to.
+  transferAccounts: Account[];
   accounts: Account[];
   formatter: Intl.NumberFormat;
   onClose: () => void;
@@ -6838,7 +7035,7 @@ function ImportReviewModal({
                     {showAutoRows ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                   </button>
                   {showAutoRows && (
-                    <ImportBucketTable rows={autoRows} formatter={formatter} categoryOptions={categoryOptions} debtAccounts={debtAccounts} onRowChange={onRowChange} onKeepApart={onKeepApart} />
+                    <ImportBucketTable rows={autoRows} formatter={formatter} categoryOptions={categoryOptions} debtAccounts={debtAccounts} transferAccounts={transferAccounts} onRowChange={onRowChange} onKeepApart={onKeepApart} />
                   )}
                 </div>
               )}
@@ -6851,7 +7048,7 @@ function ImportReviewModal({
                       <b>{checkRows.length}</b> probably right — worth a glance
                     </span>
                   </div>
-                  <ImportBucketTable rows={checkRows} formatter={formatter} categoryOptions={categoryOptions} debtAccounts={debtAccounts} onRowChange={onRowChange} onKeepApart={onKeepApart} />
+                  <ImportBucketTable rows={checkRows} formatter={formatter} categoryOptions={categoryOptions} debtAccounts={debtAccounts} transferAccounts={transferAccounts} onRowChange={onRowChange} onKeepApart={onKeepApart} />
                 </div>
               )}
 
@@ -6863,7 +7060,7 @@ function ImportReviewModal({
                       <b>{needsYouRows.length}</b> need you — duplicates and unknowns
                     </span>
                   </div>
-                  <ImportBucketTable rows={needsYouRows} formatter={formatter} categoryOptions={categoryOptions} debtAccounts={debtAccounts} onRowChange={onRowChange} onKeepApart={onKeepApart} />
+                  <ImportBucketTable rows={needsYouRows} formatter={formatter} categoryOptions={categoryOptions} debtAccounts={debtAccounts} transferAccounts={transferAccounts} onRowChange={onRowChange} onKeepApart={onKeepApart} />
                 </div>
               )}
             </div>
@@ -6888,6 +7085,7 @@ function ImportBucketTable({
   formatter,
   categoryOptions,
   debtAccounts,
+  transferAccounts,
   onRowChange,
   onKeepApart,
 }: {
@@ -6895,6 +7093,7 @@ function ImportBucketTable({
   formatter: Intl.NumberFormat;
   categoryOptions: string[];
   debtAccounts: Account[];
+  transferAccounts: Account[];
   onRowChange: (id: string, patch: Partial<CsvImportRow>) => void;
   onKeepApart: (id: string) => void;
 }) {
@@ -6919,6 +7118,7 @@ function ImportBucketTable({
             formatter={formatter}
             categoryOptions={categoryOptions}
             debtAccounts={debtAccounts}
+            transferAccounts={transferAccounts}
             onChange={(patch) => onRowChange(row.id, patch)}
             onKeepApart={() => onKeepApart(row.id)}
           />
@@ -6933,6 +7133,7 @@ function ImportReviewTableRow({
   formatter,
   categoryOptions,
   debtAccounts,
+  transferAccounts,
   onChange,
   onKeepApart,
 }: {
@@ -6940,6 +7141,7 @@ function ImportReviewTableRow({
   formatter: Intl.NumberFormat;
   categoryOptions: string[];
   debtAccounts: Account[];
+  transferAccounts: Account[];
   onChange: (patch: Partial<CsvImportRow>) => void;
   onKeepApart: () => void;
 }) {
@@ -6947,7 +7149,13 @@ function ImportReviewTableRow({
     <tr className={`${row.include ? "selected" : ""} ${row.duplicate ? "duplicate" : ""}`}>
       <td>
         <label className="checkCell">
-          <input type="checkbox" checked={row.include} onChange={(event) => onChange({ include: event.target.checked })} aria-label={`Import ${row.description}`} />
+          <input
+            type="checkbox"
+            checked={row.include}
+            disabled={row.kind === "transfer" && !row.transferAccountId}
+            onChange={(event) => onChange({ include: event.target.checked })}
+            aria-label={`Import ${row.description}`}
+          />
         </label>
       </td>
       <td>{formatShortDate(row.date)}</td>
@@ -6991,6 +7199,21 @@ function ImportReviewTableRow({
             {debtAccounts.map((account) => (
               <option key={account.id} value={account.id}>
                 Pays {account.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {row.kind === "transfer" && transferAccounts.length > 0 && (
+          <select
+            className="importDebtAccountSelect"
+            value={row.transferAccountId ?? ""}
+            aria-label={`Other account for ${row.description}`}
+            onChange={(event) => onChange({ transferAccountId: event.target.value })}
+          >
+            <option value="">Not tracked (skip)</option>
+            {transferAccounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                {row.amount < 0 ? "To" : "From"} {account.name}
               </option>
             ))}
           </select>
@@ -7299,18 +7522,48 @@ function Panel({
 }
 
 // The account a transaction belongs to, as a dot in that account's colour. Clicking moves the
-// transaction (and its money) to the next account. Hidden until the user has an account.
-function AccountDot({ account, label, onCycle }: { account?: Account; label: string; onCycle: () => void }) {
+// transaction to the next account, and its money with it. A row that moves no money right now (a
+// plan, a future date, or dated before the account's balance was typed) shows a hollow ring, and
+// the hint says why. Hidden until the user has an account.
+function AccountDot({ account, label, onCycle, uncounted }: { account?: Account; label: string; onCycle: () => void; uncounted?: UncountedReason | null }) {
   if (!account) return <span className="accountDot empty" aria-hidden="true" />;
+  const why = uncounted ? uncountedText(uncounted) : null;
   return (
     <button
-      className="accountDot"
+      className={why ? "accountDot uncounted" : "accountDot"}
       type="button"
-      style={{ background: account.color }}
+      style={{ background: why ? "transparent" : account.color, "--dot-color": account.color } as CSSProperties}
       onClick={onCycle}
-      aria-label={`${label} is in ${account.name}. Move to the next account`}
-      data-tip={`${account.name} · click to change account`}
+      aria-label={`${label} is in ${account.name}${why ? `, ${why}` : ""}. Move to the next account`}
+      data-tip={why ? `${account.name} · ${why}` : `${account.name} · click to change account`}
     />
+  );
+}
+
+function uncountedText(reason: UncountedReason): string {
+  if (reason.kind === "planned") return "planned, moves the balance once paid";
+  if (reason.kind === "future") return `moves the balance on ${formatShortDate(reason.date)}`;
+  return "dated before this balance was set, so already in it";
+}
+
+// A plan's clock, on the row: click it once the money has gone (or arrived).
+type PlanState = { due: boolean; date: string } | null;
+
+function PlanButton({ plan, label, debtName, onMarkPaid }: { plan: NonNullable<PlanState>; label: string; debtName?: string; onMarkPaid: () => void }) {
+  const when = formatShortDate(plan.date);
+  const tip = plan.due
+    ? `Due ${when}. Click once it's paid${debtName ? `, or import your statement` : ""}`
+    : `Planned for ${when}${debtName ? ` from ${debtName}` : ""}. Click to mark it paid`;
+  return (
+    <button
+      className={plan.due ? "iconButton rowAction planButton due" : "iconButton rowAction planButton"}
+      type="button"
+      onClick={onMarkPaid}
+      aria-label={`${label} is ${plan.due ? `due since ${when}` : `planned for ${when}`}. Mark as paid`}
+      data-tip={tip}
+    >
+      <Clock3 size={15} />
+    </button>
   );
 }
 
@@ -7333,9 +7586,15 @@ function IncomeRow({
   onPeek,
   arriveIndex,
   quietAccount,
+  uncounted,
+  plan,
+  onMarkPaid,
 }: {
   income: IncomeEntry;
   account?: Account;
+  uncounted?: UncountedReason | null;
+  plan?: PlanState;
+  onMarkPaid?: () => void;
   onCycleAccount: () => void;
   privacy: boolean;
   symbol: string;
@@ -7372,7 +7631,7 @@ function IncomeRow({
 
   return (
     <div
-      className={`financeRow incomeRow ${dragging ? "dragging" : ""} ${dropClass}${arriveIndex !== undefined ? " rowArrive" : ""}${quietAccount ? " quietAccount" : ""}`}
+      className={`financeRow incomeRow ${plan ? "isPlanned" : ""} ${dragging ? "dragging" : ""} ${dropClass}${arriveIndex !== undefined ? " rowArrive" : ""}${quietAccount ? " quietAccount" : ""}`}
       style={arriveIndex !== undefined ? ({ "--arrive-i": arriveIndex } as CSSProperties) : undefined}
       data-income-id={income.id}
       draggable
@@ -7398,7 +7657,7 @@ function IncomeRow({
       >
         ::
       </button>
-      <AccountDot account={account} label={income.source || "income"} onCycle={onCycleAccount} />
+      <AccountDot account={account} label={income.source || "income"} onCycle={onCycleAccount} uncounted={uncounted} />
       <input
         value={income.source}
         onChange={(event) => onChange({ source: capitalizeFirst(event.target.value) })}
@@ -7415,6 +7674,7 @@ function IncomeRow({
         onChange={(value) => onChange({ amount: Number(value) })}
       />
       <div className="rowActions">
+        {plan && onMarkPaid && <PlanButton plan={plan} label={income.source || "This income"} onMarkPaid={onMarkPaid} />}
         <RecurringToggle
           recurring={income.recurring}
           kind="income"
@@ -7565,9 +7825,15 @@ function ExpenseRow({
   onPeek,
   arriveIndex,
   quietAccount,
+  uncounted,
+  plan,
+  onMarkPaid,
 }: {
   expense: ExpenseEntry;
   account?: Account;
+  uncounted?: UncountedReason | null;
+  plan?: PlanState;
+  onMarkPaid?: () => void;
   onCycleAccount: () => void;
   privacy: boolean;
   formatter: Intl.NumberFormat;
@@ -7611,7 +7877,7 @@ function ExpenseRow({
 
   return (
     <div
-      className={`financeRow expenseRow ${expense.scheduledPayment ? "isPlanned" : ""} ${dragging ? "dragging" : ""} ${grouping ? "groupingSource" : ""} ${dropClass}${arriveIndex !== undefined ? " rowArrive" : ""}${quietAccount ? " quietAccount" : ""}`}
+      className={`financeRow expenseRow ${expense.scheduledPayment || plan ? "isPlanned" : ""} ${dragging ? "dragging" : ""} ${grouping ? "groupingSource" : ""} ${dropClass}${arriveIndex !== undefined ? " rowArrive" : ""}${quietAccount ? " quietAccount" : ""}`}
       style={arriveIndex !== undefined ? ({ "--arrive-i": arriveIndex } as CSSProperties) : undefined}
       data-expense-name={expense.name}
       data-expense-id={expense.id}
@@ -7634,7 +7900,7 @@ function ExpenseRow({
       >
         ::
       </button>
-      <AccountDot account={account} label={expense.name || "expense"} onCycle={onCycleAccount} />
+      <AccountDot account={account} label={expense.name || "expense"} onCycle={onCycleAccount} uncounted={uncounted} />
       <input
         value={expense.name}
         onChange={(event) => onChange({ name: capitalizeFirst(event.target.value) })}
@@ -7652,7 +7918,8 @@ function ExpenseRow({
       />
       <span className={privacy ? "rowTotal masked" : "rowTotal"}>{formatter.format(expense.amount)}</span>
       <div className="rowActions">
-        {expense.scheduledPayment && (
+        {plan && onMarkPaid && <PlanButton plan={plan} label={expense.name || "This expense"} debtName={expense.debtAccountId ? linkedAccountName : undefined} onMarkPaid={onMarkPaid} />}
+        {expense.scheduledPayment && !plan && (
           <span
             className="plannedBadge"
             aria-label={`Planned from ${linkedAccountName ?? "your debt account"}. Your real payment replaces it when you import your statement, or type the amount you paid.`}
@@ -8855,13 +9122,21 @@ function sweepTransferEntries(
   let removed = 0;
   const next: Record<string, MonthBudget> = {};
   for (const [monthKey, month] of Object.entries(months)) {
+    // Only bank rows that are not linked to one of the user's accounts: a typed row, or a transfer
+    // that already moves money between two accounts, is never swept.
+    const sweeps = (entry: IncomeEntry | ExpenseEntry, label: string) =>
+      Boolean(entry.imported) &&
+      !("toAccountId" in entry && entry.toAccountId) &&
+      !("debtAccountId" in entry && entry.debtAccountId) &&
+      !("fromAccountId" in entry && entry.fromAccountId) &&
+      (isTransferDescription(entry.imported!.originalDescription || label, transferRules) || isTransferDescription(label, transferRules));
     const incomes = month.incomes.filter((income) => {
-      const hit = isTransferDescription(income.source, transferRules);
+      const hit = sweeps(income, income.source);
       if (hit) removed += 1;
       return !hit;
     });
     const expenses = month.expenses.filter((expense) => {
-      const hit = isTransferDescription(expense.name, transferRules);
+      const hit = sweeps(expense, expense.name);
       if (hit) removed += 1;
       return !hit;
     });
@@ -8889,6 +9164,8 @@ function mergeCategoryRules(existingRules: CategoryRule[], importedRows: CsvImpo
       kind: row.kind,
       // Remember which debt account this payee pays so future imports auto-link.
       debtAccountId: row.kind === "debt-payment" ? row.debtAccountId ?? existing?.debtAccountId : undefined,
+      // And which of the user's accounts a transfer payee moves money to or from.
+      transferAccountId: row.kind === "transfer" ? (row.transferAccountId === "" ? undefined : row.transferAccountId ?? existing?.transferAccountId) : undefined,
       createdAt: existing?.createdAt ?? timestamp,
       updatedAt: timestamp,
     });

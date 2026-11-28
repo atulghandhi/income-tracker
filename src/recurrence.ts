@@ -1,14 +1,19 @@
 import { canonicalizeMerchant } from "./importer";
+import { detectSubscriptions, type Subscription } from "./subscriptions";
 import type { ExpenseEntry, IncomeEntry, LedgerState, MonthBudget } from "./types";
 
 // Local recurring-transaction detection — no server, works in privacy mode.
+//
+// One engine per side: incomes are detected here; expenses come from the Subscriptions page's
+// engine (subscriptions.ts), so the dashboard, the "mark as recurring" suggestions, missed
+// payments and the Subscriptions page always agree about what repeats.
 // Groups ledger entries by canonical merchant and looks for a steady cadence
 // with a steady amount. Powers "mark as recurring" suggestions, missed-payment
 // signals, and the seeded↔imported reconciliation. The Subscriptions page and
 // widget use the fuller engine in subscriptions.ts (price history, annual
 // renewals, several plans per payee, cancellation).
 
-export type RecurrenceCadence = "weekly" | "4-weekly" | "monthly" | "quarterly" | "annual";
+export type RecurrenceCadence = "weekly" | "fortnightly" | "4-weekly" | "monthly" | "quarterly" | "half-yearly" | "annual";
 
 export type RecurrenceEntryRef = {
   monthKey: string;
@@ -47,7 +52,9 @@ type Occurrence = {
 
 const CADENCE_DAYS: Record<RecurrenceCadence, number> = {
   weekly: 7,
+  fortnightly: 14,
   "4-weekly": 28,
+  "half-yearly": 182,
   monthly: 30,
   quarterly: 91,
   annual: 365,
@@ -55,21 +62,20 @@ const CADENCE_DAYS: Record<RecurrenceCadence, number> = {
 
 const MONTHLY_FACTOR: Record<RecurrenceCadence, number> = {
   weekly: 52 / 12,
+  fortnightly: 26 / 12,
   "4-weekly": 13 / 12,
+  "half-yearly": 1 / 6,
   monthly: 1,
   quarterly: 1 / 3,
   annual: 1 / 12,
 };
 
-export function detectRecurringCandidates(state: LedgerState): RecurrenceCandidate[] {
+export function detectRecurringCandidates(state: LedgerState, today?: string): RecurrenceCandidate[] {
   const groups = new Map<string, Occurrence[]>();
 
   for (const [monthKey, month] of Object.entries(state.months)) {
     for (const income of month.incomes) {
       pushOccurrence(groups, monthKey, income.id, "income", income.amount, income.date, income.recurring, "", income.color, income.source);
-    }
-    for (const expense of month.expenses) {
-      pushOccurrence(groups, monthKey, expense.id, "expense", expense.amount, expense.date, expense.recurring, expense.category, expense.color, expense.name);
     }
   }
 
@@ -78,6 +84,7 @@ export function detectRecurringCandidates(state: LedgerState): RecurrenceCandida
     const candidate = classifyGroup(occurrences);
     if (candidate) candidates.push(candidate);
   }
+  candidates.push(...expenseCandidates(state, today));
 
   return candidates.sort((a, b) => b.monthlyEquivalent - a.monthlyEquivalent);
 }
@@ -91,7 +98,7 @@ export function suggestRecurringFlags(state: LedgerState): RecurrenceCandidate[]
 // "council tax usually lands by the 3rd" signal. Grace of 4 days before flagging.
 export function findMissedRecurring(state: LedgerState, todayIso: string): RecurrenceCandidate[] {
   const currentMonthKey = todayIso.slice(0, 7);
-  return detectRecurringCandidates(state).filter((candidate) => {
+  return detectRecurringCandidates(state, todayIso).filter((candidate) => {
     if (!candidate.nextExpected || candidate.confidence < 0.7) return false;
     if (candidate.cadence === "weekly") return false; // too noisy to nag about
     const graceCutoff = shiftIsoDate(candidate.nextExpected, 4);
@@ -305,4 +312,30 @@ function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+// Expense candidates: the Subscriptions page's active subscriptions and bills, in this file's shape.
+function expenseCandidates(state: LedgerState, today?: string): RecurrenceCandidate[] {
+  const report = detectSubscriptions(state, today ? { today } : {});
+  return [...report.subscriptions, ...report.bills].map(fromSubscription);
+}
+
+function fromSubscription(subscription: Subscription): RecurrenceCandidate {
+  return {
+    // The payee, as income candidates are keyed; a payee with several plans needs the plan too.
+    key: subscription.siblings ? subscription.id : subscription.key,
+    label: subscription.label,
+    kind: "expense",
+    category: subscription.category,
+    color: subscription.color,
+    cadence: subscription.cadence,
+    typicalAmount: subscription.currentPrice,
+    monthlyEquivalent: subscription.monthlyEquivalent,
+    occurrences: subscription.occurrences,
+    lastSeen: subscription.lastSeen,
+    nextExpected: subscription.nextExpected,
+    confidence: subscription.confidence,
+    alreadyRecurring: subscription.alreadyRecurring,
+    entryRefs: subscription.entryRefs,
+  };
 }
