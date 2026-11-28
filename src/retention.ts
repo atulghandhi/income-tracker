@@ -277,3 +277,113 @@ export function isIosSafari(): boolean {
   const safari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
   return ios && safari;
 }
+
+// ── Month-end browser notification ───────────────────────────────────────────
+//
+// After a user's first statement import the ledger offers a browser notification at the end of
+// each month. There is no push server: the check runs whenever the app is open (a background tab
+// or the installed app counts), so a tab left open over the month end gets the prompt on time and
+// anyone else gets it the next time they open the app.
+
+export const STATEMENT_NOTIFY_KEY = "it_statement_notify"; // "on" | "off"; unset means not asked yet
+export const STATEMENT_NOTIFIED_KEY = "it_statement_notified_month"; // the statement month last notified for
+
+export type StatementNotifyPref = "on" | "off" | null;
+
+export function readStatementNotifyPref(): StatementNotifyPref {
+  try {
+    const value = localStorage.getItem(STATEMENT_NOTIFY_KEY);
+    return value === "on" || value === "off" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeStatementNotifyPref(value: "on" | "off") {
+  try {
+    localStorage.setItem(STATEMENT_NOTIFY_KEY, value);
+  } catch {
+    // Storage unavailable; the choice lasts this session only.
+  }
+}
+
+export function notificationsSupported(): boolean {
+  return typeof window !== "undefined" && "Notification" in window;
+}
+
+function monthKeyOf(date: Date) {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}`;
+}
+
+function lastDayOf(year: number, monthIndex: number) {
+  return new Date(year, monthIndex + 1, 0).getDate();
+}
+
+// Which month's statement is due today, if any. The window opens on the last day of a month (that
+// month is due) and stays open until the 10th of the next one (the month just gone is due).
+export function statementMonthDue(today: Date): { monthKey: string; closesOn: Date } | null {
+  const year = today.getFullYear();
+  const month = today.getMonth();
+  if (today.getDate() === lastDayOf(year, month)) return { monthKey: monthKeyOf(today), closesOn: new Date(year, month, today.getDate()) };
+  if (today.getDate() <= 10) {
+    const previous = new Date(year, month - 1, 1);
+    return { monthKey: monthKeyOf(previous), closesOn: new Date(year, month - 1, lastDayOf(previous.getFullYear(), previous.getMonth())) };
+  }
+  return null;
+}
+
+// Whether to send the month-end notification now. A month counts as done once any statement was
+// imported on or after its last day; an import earlier in the month leaves the rest of it to come.
+export function statementNotificationDue({
+  today,
+  importDates,
+  lastNotifiedMonth,
+}: {
+  today: Date;
+  importDates: string[];
+  lastNotifiedMonth: string | null;
+}): string | null {
+  if (importDates.length === 0) return null; // only for people who have imported before
+  const due = statementMonthDue(today);
+  if (!due) return null;
+  if (lastNotifiedMonth === due.monthKey) return null;
+  const imported = importDates.some((iso) => {
+    const at = new Date(iso);
+    return !Number.isNaN(at.getTime()) && at >= due.closesOn;
+  });
+  return imported ? null : due.monthKey;
+}
+
+// Shows the reminder through the service worker where there is one (Android Chrome only allows
+// that route), falling back to a page notification. Returns whether one was shown.
+export async function showStatementNotification(monthLabel: string, bankSlug: string, onPageClick?: () => void): Promise<boolean> {
+  const bank = bankName(bankSlug);
+  const title = `Time to import ${monthLabel}`;
+  const options: NotificationOptions = {
+    body: `Export ${monthLabel} from ${bank} as a CSV and drop it into the ledger. Anything already there is skipped.`,
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
+    tag: "statement-reminder",
+    data: { url: "/ledger" },
+  };
+  try {
+    const registration = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
+    if (registration) {
+      await registration.showNotification(title, options);
+      return true;
+    }
+  } catch {
+    // Fall through to a page notification.
+  }
+  try {
+    const notification = new Notification(title, options);
+    notification.onclick = () => {
+      window.focus();
+      onPageClick?.();
+      notification.close();
+    };
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -140,7 +140,7 @@ import {
 } from "./subscriptions";
 import { aiCategorizeRows, applyAiSuggestions, isAiCategorizationAvailable } from "./aiCategorize";
 import { bucketCount, identifyAnalytics, track } from "./analytics";
-import { DebtRemindersPanel, InstallBanner, MonthlyReminderPanel, NewMonthNudge } from "./RetentionPanels";
+import { DebtRemindersPanel, InstallBanner, MonthlyReminderPanel, NewMonthNudge, NotifyOptInCard } from "./RetentionPanels";
 import {
   INSTALL_DISMISSED_KEY,
   NUDGE_DISMISSED_KEY,
@@ -149,6 +149,13 @@ import {
   readBankSlug,
   recordVisit,
   shouldShowNewMonthNudge,
+  STATEMENT_NOTIFIED_KEY,
+  notificationsSupported,
+  readStatementNotifyPref,
+  showStatementNotification,
+  statementNotificationDue,
+  writeStatementNotifyPref,
+  type StatementNotifyPref,
   writeBankSlug,
 } from "./retention";
 
@@ -845,6 +852,7 @@ function App() {
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [installDismissed, setInstallDismissed] = useState(() => readFlag(INSTALL_DISMISSED_KEY));
   const [visitCount] = useState(() => recordVisit());
+  const [statementNotify, setStatementNotify] = useState<StatementNotifyPref>(() => readStatementNotifyPref());
 
   function setBankSlug(slug: string) {
     setBankSlugState(slug);
@@ -961,6 +969,77 @@ function App() {
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
+
+  // Month-end statement reminder. Opted into after the first import; checked on load, when the tab
+  // comes back into view and every half hour while it stays open. Clicking it opens the ledger.
+  const setActiveViewRef = useRef(setActiveView);
+  setActiveViewRef.current = setActiveView;
+  const importDatesKey = ledger.importBatches.map((batch) => batch.importedAt).join("|");
+  useEffect(() => {
+    if (statementNotify !== "on" || !notificationsSupported()) return;
+    const importDates = importDatesKey ? importDatesKey.split("|") : [];
+    const check = () => {
+      if (Notification.permission !== "granted") return;
+      let lastNotifiedMonth: string | null = null;
+      try {
+        lastNotifiedMonth = localStorage.getItem(STATEMENT_NOTIFIED_KEY);
+      } catch {
+        // Storage unavailable: worst case the reminder repeats on a later visit.
+      }
+      const monthKey = statementNotificationDue({ today: new Date(), importDates, lastNotifiedMonth });
+      if (!monthKey) return;
+      try {
+        localStorage.setItem(STATEMENT_NOTIFIED_KEY, monthKey);
+      } catch {
+        // As above.
+      }
+      void showStatementNotification(formatMonth(monthKey).replace(/ \d{4}$/, ""), bankSlug, () => setActiveViewRef.current("ledger")).then((shown) => {
+        if (shown) track("statement_notification", { action: "shown" });
+      });
+    };
+    check();
+    const timer = window.setInterval(check, 30 * 60 * 1000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [statementNotify, importDatesKey, bankSlug]);
+
+  // A click on the service worker's notification asks an open tab to show the ledger.
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === "open-view" && event.data.view === "ledger") setActiveViewRef.current("ledger");
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, []);
+
+  async function changeStatementNotify(on: boolean) {
+    if (!on) {
+      writeStatementNotifyPref("off");
+      setStatementNotify("off");
+      track("statement_notification", { action: "off" });
+      return;
+    }
+    if (!notificationsSupported()) return;
+    const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+    if (permission === "granted") {
+      writeStatementNotifyPref("on");
+      setStatementNotify("on");
+      setToast("Month-end reminders are on");
+      track("statement_notification", { action: "on" });
+    } else {
+      writeStatementNotifyPref("off");
+      setStatementNotify("off");
+      setToast("Notifications are blocked in this browser. A calendar reminder in Settings works instead.");
+      track("statement_notification", { action: "blocked" });
+    }
+  }
 
   // Keep the address bar naming the page on show: "/" becomes "/dashboard" once the shell is up,
   // and going back to the homepage clears it again.
@@ -4787,6 +4866,20 @@ function App() {
                 )}
               </div>
 
+              {statementNotify === null &&
+                ledger.importBatches.length > 0 &&
+                notificationsSupported() &&
+                Notification.permission !== "denied" && (
+                  <NotifyOptInCard
+                    onEnable={() => void changeStatementNotify(true)}
+                    onDismiss={() => {
+                      writeStatementNotifyPref("off");
+                      setStatementNotify("off");
+                      track("statement_notification", { action: "declined" });
+                    }}
+                  />
+                )}
+
               <section className="monthlyGrid" aria-label="Monthly inputs and outputs">
                 <Panel
                   title="Income"
@@ -5587,6 +5680,15 @@ function App() {
                       setToast("Reminder saved. Open the file to add it to your calendar.");
                     }}
                     onReminderAdded={(method) => track("reminder_added", { method })}
+                    notify={
+                      notificationsSupported()
+                        ? {
+                            on: statementNotify === "on" && Notification.permission === "granted",
+                            blocked: Notification.permission === "denied",
+                            onChange: (on) => void changeStatementNotify(on),
+                          }
+                        : undefined
+                    }
                   />
               <article className="settingsPanel transferRulesPanel">
                 <PanelTitle title="Transfer rules" icon={<Repeat size={17} />} />

@@ -99,3 +99,19 @@ async function staleWhileRevalidate(request, cacheName) {
     .catch(() => undefined);
   return cached || (await network) || new Response("", { status: 504 });
 }
+
+// Month-end statement reminder: a click brings the app forward on the ledger, where Import lives.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || "/ledger";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      const open = clients.find((client) => new URL(client.url).origin === self.location.origin);
+      if (open) {
+        open.postMessage({ type: "open-view", view: "ledger" });
+        return open.focus();
+      }
+      return self.clients.openWindow(target);
+    }),
+  );
+});

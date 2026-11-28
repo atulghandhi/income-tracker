@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { buildReminderIcs, googleCalendarReminderUrl, nextReminderDate, shouldShowNewMonthNudge } from "../src/retention";
+import { buildReminderIcs, googleCalendarReminderUrl, nextReminderDate, shouldShowNewMonthNudge, statementMonthDue, statementNotificationDue } from "../src/retention";
 
 // Reminder dates are calendar days in the user's own time zone, so they are read
 // back with local getters: toISOString() would shift a local midnight to the
@@ -55,5 +55,31 @@ test.describe("New-month nudge", () => {
     expect(shouldShowNewMonthNudge({ ...base, hasImportedBefore: false, hasBank: true })).toBe(true);
     expect(shouldShowNewMonthNudge({ ...base, dismissedMonth: "2026-09" })).toBe(false);
     expect(shouldShowNewMonthNudge({ ...base, dismissedMonth: "2026-08" })).toBe(true);
+  });
+});
+
+test.describe("Month-end statement notification", () => {
+  const iso = (date: Date) => date.toISOString();
+
+  test("opens on a month's last day and stays open to the 10th", () => {
+    expect(statementMonthDue(new Date(2026, 10, 30, 18))?.monthKey).toBe("2026-11"); // 30 Nov
+    expect(statementMonthDue(new Date(2026, 11, 1, 9))?.monthKey).toBe("2026-11");
+    expect(statementMonthDue(new Date(2026, 11, 10, 9))?.monthKey).toBe("2026-11");
+    expect(statementMonthDue(new Date(2026, 11, 11, 9))).toBeNull();
+    expect(statementMonthDue(new Date(2026, 10, 29, 9))).toBeNull();
+    // February and January roll over correctly.
+    expect(statementMonthDue(new Date(2027, 1, 28, 9))?.monthKey).toBe("2027-02");
+    expect(statementMonthDue(new Date(2027, 0, 3, 9))?.monthKey).toBe("2026-12");
+  });
+
+  test("fires once per month, only for importers, and not once the month is imported", () => {
+    const today = new Date(2026, 11, 2, 9); // 2 Dec
+    const midNovember = iso(new Date(2026, 10, 15, 12));
+    expect(statementNotificationDue({ today, importDates: [], lastNotifiedMonth: null })).toBeNull();
+    expect(statementNotificationDue({ today, importDates: [midNovember], lastNotifiedMonth: null })).toBe("2026-11");
+    expect(statementNotificationDue({ today, importDates: [midNovember], lastNotifiedMonth: "2026-11" })).toBeNull();
+    // An import on or after 30 Nov covers November.
+    expect(statementNotificationDue({ today, importDates: [midNovember, iso(new Date(2026, 11, 1, 20))], lastNotifiedMonth: null })).toBeNull();
+    expect(statementNotificationDue({ today, importDates: [iso(new Date(2026, 10, 30, 8))], lastNotifiedMonth: null })).toBeNull();
   });
 });

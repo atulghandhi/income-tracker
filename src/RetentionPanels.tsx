@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CalendarPlus, ChevronRight, Landmark, Smartphone, X } from "lucide-react";
+import { BellRing, CalendarPlus, ChevronRight, Landmark, Smartphone, X } from "lucide-react";
 import { BANK_GUIDES } from "./generated/bankGuides";
 import {
   bankGuideUrl,
@@ -105,11 +105,14 @@ export function MonthlyReminderPanel({
   onBankChange,
   onDownloadIcs,
   onReminderAdded,
+  notify,
 }: {
   bankSlug: string;
   onBankChange: (slug: string) => void;
   onDownloadIcs: (fileName: string, contents: string) => void;
   onReminderAdded: (method: "ics" | "google") => void;
+  // The month-end browser notification. Left out where the browser has no notifications.
+  notify?: { on: boolean; blocked: boolean; onChange: (on: boolean) => void };
 }) {
   const [day, setDay] = useState(2);
 
@@ -153,6 +156,29 @@ export function MonthlyReminderPanel({
           Google Calendar
         </a>
       </div>
+      {notify && (
+        <div className="reminderNotifyRow">
+          <span>
+            <strong>Browser notification</strong>
+            <small>
+              {notify.blocked
+                ? "Your browser is blocking notifications from this site. Allow them in the site settings to turn this on."
+                : "A nudge at the end of each month, whenever the app is open in a tab or installed."}
+            </small>
+          </span>
+          <button
+            className={notify.on ? "switch on" : "switch"}
+            type="button"
+            role="switch"
+            aria-checked={notify.on}
+            aria-label="Month-end browser notification"
+            disabled={notify.blocked && !notify.on}
+            onClick={() => notify.onChange(!notify.on)}
+          >
+            <span />
+          </button>
+        </div>
+      )}
       <small className="panelHint">
         The event links to the {bankSlug ? `${bankName(bankSlug)} export guide` : "bank export guides"}. Works with Apple Calendar, Outlook and Google.
       </small>
@@ -200,6 +226,32 @@ export function NewMonthNudge({
         </div>
       </div>
       <button className="iconButton" type="button" onClick={onDismiss} aria-label="Dismiss for this month" data-tip="Not this month">
+        <X size={15} />
+      </button>
+    </article>
+  );
+}
+
+// Ledger card shown once, after the first statement import: offers the month-end notification.
+export function NotifyOptInCard({ onEnable, onDismiss }: { onEnable: () => void; onDismiss: () => void }) {
+  return (
+    <article className="nudgeCard" aria-label="Month-end reminder">
+      <div className="nudgeIcon" aria-hidden="true">
+        <BellRing size={18} />
+      </div>
+      <div className="nudgeBody">
+        <strong>Want a nudge at the end of each month?</strong>
+        <p>We&rsquo;ll send a browser notification when it&rsquo;s time to import the month&rsquo;s statement. Nothing else, and you can turn it off in Settings.</p>
+        <div className="buttonRow">
+          <button className="commandButton" type="button" onClick={onEnable}>
+            Turn on reminders
+          </button>
+          <button className="quietButton" type="button" onClick={onDismiss}>
+            No thanks
+          </button>
+        </div>
+      </div>
+      <button className="iconButton" type="button" onClick={onDismiss} aria-label="No thanks" data-tip="No thanks">
         <X size={15} />
       </button>
     </article>

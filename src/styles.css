@@ -7181,6 +7181,22 @@ hr {
   transform: scale(1.18);
 }
 
+/* The dot sits at the far left of its row, and category groups clip their overflow for the rounded
+   corners, so a hint centred above the dot lost its left half. Open it to the right instead, level
+   with the dot, where the row always has room. */
+.accountDot[data-tip]::after {
+  top: 50%;
+  bottom: auto;
+  left: calc(100% + 10px);
+  text-align: left;
+  transform: translate(-4px, -50%);
+}
+
+.accountDot[data-tip]:hover::after,
+.accountDot[data-tip]:focus-visible::after {
+  transform: translate(0, -50%);
+}
+
 .accountDot.empty {
   background: transparent;
   box-shadow: none;
@@ -13717,4 +13733,34 @@ html {
     flex-direction: column;
     align-items: flex-start;
   }
+}
+
+/* Month-end browser notification switch inside the Settings reminder panel. */
+.reminderNotifyRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 0 2px;
+  border-top: 1px solid rgba(var(--line-rgb), 0.5);
+}
+
+.reminderNotifyRow > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.reminderNotifyRow strong {
+  font-size: 14px;
+}
+
+.reminderNotifyRow small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.reminderNotifyRow .switch {
+  flex: 0 0 auto;
 }
