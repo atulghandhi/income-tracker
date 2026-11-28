@@ -13762,5 +13762,9 @@ html {
 }
 
 .reminderNotifyRow .switch {
+  /* Switches sit absolutely in a panel's corner by default; this one sits in its row. */
+  position: relative;
+  top: auto;
+  right: auto;
   flex: 0 0 auto;
 }
