@@ -237,7 +237,7 @@ import { WidgetGrid, type WidgetRenderer } from "./WidgetGrid";
 import { INSIGHT_WIDGET_SPECS, InsightWidgetCard } from "./InsightWidgetCard";
 import HealthPanel from "./HealthPanel";
 import { CategoryBudgetPopover } from "./CategoryBudgetPopover";
-import { categoryBudgetStatus, findBudget, removeCategoryBudget, renameBudgetCategory, setCategoryBudget, type BudgetEdit } from "./categoryBudgets";
+import { budgetSignals, categoryBudgetStatus, findBudget, monthBudgetStatuses, removeCategoryBudget, renameBudgetCategory, setCategoryBudget, type BudgetEdit } from "./categoryBudgets";
 import { buildCategoryRows, buildExpenseGroups, buildIncomeGroups, buildMonthlyBars, categoryColor, categoryEmoji } from "./ledgerGroups";
 import { buildInsightsModel, visibleSignals } from "./insightsData";
 import { normalizeInsightsState, setWidgetVariant } from "./insightsState";
@@ -1186,11 +1186,17 @@ function App() {
       }),
     [effectiveAccounts, ledger.taxProfile, ledger.healthPlan, ledger.months, region, moneyFormatter],
   );
+  // Budget warnings (over, or running ahead of the month) sit with the plan-level ones.
+  const budgetWarnings = useMemo(
+    () => (ledger.categoryBudgets?.length ? budgetSignals(monthBudgetStatuses(ledger, ledger.selectedMonth), ledger.selectedMonth, isoToday(), moneyFormatter) : []),
+    [ledger.categoryBudgets, ledger.months, ledger.selectedMonth, moneyFormatter],
+  );
   const allSignals = useMemo(() => {
-    if (!planSignals.length) return financialSignals;
+    const extra = [...budgetWarnings, ...planSignals];
+    if (!extra.length) return financialSignals;
     const ledgerSignals = financialSignals.filter((signal) => signal.id !== "no-urgent-signals");
-    return [...ledgerSignals, ...planSignals].slice(0, 8);
-  }, [financialSignals, planSignals]);
+    return [...ledgerSignals, ...extra].slice(0, 8);
+  }, [financialSignals, planSignals, budgetWarnings]);
   // The Insights widgets' own data, and the model the money-flow family of widgets draws from.
   // The model walks every month of the ledger, so it is only built while the Dashboard is open.
   const insightsState = useMemo(() => normalizeInsightsState(ledger.insights), [ledger.insights]);
@@ -1452,10 +1458,11 @@ function App() {
       salaryEntered: setupProgress.pay,
       hasRetirementAccount: ledger.accounts.some((account) => retirementTypes.includes(account.type)),
       signalCount: anomalySignals.filter((signal) => signal.id !== "no-urgent-signals").length,
+      budgetCount: ledger.categoryBudgets?.length ?? 0,
     })
       .filter((rec) => available.has(rec.id) && !onPage.has(rec.id) && !dismissedRecs.includes(rec.id))
       .slice(0, 3);
-  }, [dashboardLayout, region, setupProgress, ledger.accounts, ledger.goals.length, ledger.months, subscriptionReport.totals.activeCount, anomalySignals, dismissedRecs]);
+  }, [dashboardLayout, region, setupProgress, ledger.accounts, ledger.goals.length, ledger.months, subscriptionReport.totals.activeCount, anomalySignals, dismissedRecs, ledger.categoryBudgets]);
   function dismissWidgetRec(id: string) {
     const next = [...dismissedRecs, id];
     setDismissedRecs(next);
@@ -4079,6 +4086,50 @@ function App() {
             )}
           </article>
         );
+      case "budgets": {
+        const statuses = monthBudgetStatuses(ledger, ledger.selectedMonth);
+        const over = statuses.filter((status) => status.remaining < 0).length;
+        return (
+          <article className="miniPanel categoryPanel budgetsPanel">
+            <PanelTitle
+              title="Budgets"
+              icon={<PiggyBank size={16} />}
+              action={statuses.length ? <span className={over ? "budgetsSummary danger" : "budgetsSummary"}>{over ? `${over} over` : "On track"}</span> : undefined}
+            />
+            <div className="categoryList budgetList">
+              {statuses.length ? (
+                statuses.slice(0, 6).map((status) => {
+                  const fill = status.available > 0 ? Math.min(100, ((status.spent + status.planned) / status.available) * 100) : 100;
+                  return (
+                    <button
+                      type="button"
+                      className="budgetRow"
+                      key={status.budgetId}
+                      onClick={() => setActiveView("ledger")}
+                      aria-label={`${status.category}: ${ledger.privacyMode ? `${Math.round(status.ratio * 100)}% used` : status.remaining >= 0 ? `${moneyFormatter.format(status.remaining)} left of ${moneyFormatter.format(status.available)}` : `${moneyFormatter.format(-status.remaining)} over ${moneyFormatter.format(status.available)}`}. Open the ledger`}
+                    >
+                      <span className="budgetRowName">{status.category}</span>
+                      <strong className={`${status.tone}${ledger.privacyMode ? " masked" : ""}`}>
+                        {status.remaining >= 0 ? `${moneyFormatter.format(status.remaining)} left` : `${moneyFormatter.format(-status.remaining)} over`}
+                      </strong>
+                      <span className={`categoryBudgetBar ${status.tone}`} aria-hidden="true">
+                        <i style={{ width: `${fill}%` }} />
+                      </span>
+                    </button>
+                  );
+                })
+              ) : (
+                <EmptyState
+                  icon={<PiggyBank size={18} />}
+                  title="No budgets yet"
+                  text="In the Ledger, hover a category and choose the piggy bank to give it a monthly budget."
+                  onAction={() => setActiveView("ledger")}
+                />
+              )}
+            </div>
+          </article>
+        );
+      }
       case "categories":
         return (
           <article className="miniPanel categoryPanel">

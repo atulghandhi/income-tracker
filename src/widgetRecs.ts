@@ -13,6 +13,8 @@ export type WidgetRecInputs = {
   salaryEntered: boolean;
   hasRetirementAccount: boolean;
   signalCount: number;
+  // Optional so callers written before budgets existed still type-check.
+  budgetCount?: number;
 };
 
 export type WidgetRec = { id: string; reason: string };
@@ -27,6 +29,7 @@ export function recommendWidgets(inputs: WidgetRecInputs): WidgetRec[] {
     recs.push({ id: "debt-overview", reason: plural(inputs.debtCount, "You've added a debt", "You've added # debts") });
     recs.push({ id: "payoff", reason: "See when each debt will be paid off" });
   }
+  if ((inputs.budgetCount ?? 0) > 0) recs.push({ id: "budgets", reason: plural(inputs.budgetCount ?? 0, "Track your budget", "Track your # budgets") });
   if (inputs.recurringCount > 0) recs.push({ id: "subscriptions", reason: plural(inputs.recurringCount, "1 recurring payment found", "# recurring payments found") });
   if (inputs.goalCount > 0) recs.push({ id: "goals", reason: plural(inputs.goalCount, "Track your goal", "Track your # goals") });
   if (inputs.hasIncomeAndSpending) {

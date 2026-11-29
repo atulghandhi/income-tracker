@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  budgetSignals,
   carriedInto,
   categoryBudgetStatus,
   findBudget,
@@ -11,6 +12,7 @@ import {
 } from "../src/categoryBudgets";
 import { createInitialState } from "../src/finance";
 import { normalizeState } from "../src/ledgerState";
+import { recommendWidgets } from "../src/widgetRecs";
 import { mergeLedgerStates } from "../src/sync/merge";
 import type { CategoryBudget, ExpenseEntry, LedgerState, MonthBudget } from "../src/types";
 
@@ -319,5 +321,34 @@ test.describe("storage and sync", () => {
   test("merging two ledgers without budgets adds no key", () => {
     const base = normalizeState(createInitialState());
     expect("categoryBudgets" in mergeLedgerStates(base, base, base, NOW)).toBe(false);
+  });
+});
+
+test.describe("dashboard", () => {
+  const gbp = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
+
+  test("warns about budgets that are over, and ones running ahead of the month", () => {
+    const state = {
+      categoryBudgets: [budget(), budget({ id: "b2", category: "Eating out", amount: 100 }), budget({ id: "b3", category: "Fuel", amount: 200 })],
+      months: { "2026-11": month([expense("a", "Groceries", 340), expense("b", "Eating out", 130), expense("c", "Fuel", 20)]) },
+    };
+    const signals = budgetSignals(monthBudgetStatuses(state, "2026-11"), "2026-11", "2026-11-10", gbp);
+    expect(signals.map((signal) => [signal.id, signal.tone])).toEqual([
+      ["budget-over-eating-out-2026-11", "danger"],
+      ["budget-pace-groceries-2026-11", "warning"],
+    ]);
+    expect(signals[0].summary).toBe("£30.00 over its £100.00 budget.");
+    expect(signals[1].summary).toBe("85% of its budget is spent with 20 days to go.");
+  });
+
+  test("a past month only warns about overspending, not pace", () => {
+    const state = { categoryBudgets: [budget()], months: { "2026-10": month([expense("a", "Groceries", 390)]) } };
+    expect(budgetSignals(monthBudgetStatuses(state, "2026-10"), "2026-10", "2026-11-02", gbp)).toEqual([]);
+  });
+
+  test("the Budgets widget is suggested once a budget exists", () => {
+    const inputs = { hasIncomeAndSpending: false, debtCount: 0, goalCount: 0, recurringCount: 0, accountCount: 0, monthsWithData: 0, salaryEntered: false, hasRetirementAccount: false, signalCount: 0 };
+    expect(recommendWidgets(inputs).map((rec) => rec.id)).not.toContain("budgets");
+    expect(recommendWidgets({ ...inputs, budgetCount: 2 })).toContainEqual({ id: "budgets", reason: "Track your 2 budgets" });
   });
 });

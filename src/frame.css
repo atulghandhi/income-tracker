@@ -1867,3 +1867,67 @@ body.hasFloatingDone .widgetGrid.isEditing {
     color: var(--red);
   }
 }
+
+/* The Budgets widget: one line per budget, its rail underneath. */
+.budgetList {
+  gap: 6px;
+}
+
+.budgetRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.budgetRow:hover,
+.budgetRow:focus-visible {
+  outline: none;
+  background: var(--well);
+}
+
+.budgetRowName {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.budgetRow strong {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.budgetRow strong.warning {
+  color: var(--amber);
+}
+
+.budgetRow strong.danger {
+  color: var(--red);
+}
+
+.budgetRow .categoryBudgetBar {
+  grid-column: 1 / -1;
+  margin: 0;
+  --category-color: var(--mint);
+}
+
+.budgetsSummary {
+  color: var(--mint);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.budgetsSummary.danger {
+  color: var(--red);
+}

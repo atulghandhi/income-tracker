@@ -264,3 +264,44 @@ export function normalizeCategoryBudgets(raw: unknown): CategoryBudget[] | undef
 function round(value: number): number {
   return Math.round(value * 100) / 100;
 }
+
+// ─── Dashboard warnings ───────────────────────────────────────────────────────
+
+export type BudgetSignal = { id: string; title: string; summary: string; detail: string; tone: "warning" | "danger" };
+
+// At most three: budgets already over, then (in the month being lived) budgets being used faster
+// than the month is passing. Ids carry the month, so dismissing one does not silence next month.
+export function budgetSignals(statuses: CategoryBudgetStatus[], monthKey: string, todayIso: string, formatter: Intl.NumberFormat): BudgetSignal[] {
+  const signals: BudgetSignal[] = [];
+  const slug = (category: string) => budgetKey(category).replace(/[^a-z0-9]+/g, "-");
+  for (const status of statuses) {
+    if (status.remaining >= 0) continue;
+    signals.push({
+      id: `budget-over-${slug(status.category)}-${monthKey}`,
+      title: `${status.category} is over budget`,
+      summary: `${formatter.format(-status.remaining)} over its ${formatter.format(status.available)} budget.`,
+      detail: status.planned > 0 ? `That includes ${formatter.format(status.planned)} still planned. Moving or dropping a plan, or raising the budget for this month, brings it back.` : "Raise the budget for this month, or carry the overspend into next month by turning on carry-over.",
+      tone: "danger",
+    });
+  }
+  if (todayIso.slice(0, 7) === monthKey) {
+    const day = Number(todayIso.slice(8, 10));
+    const [year, month] = monthKey.split("-").map(Number);
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const elapsed = day / daysInMonth;
+    for (const status of statuses) {
+      if (status.remaining < 0 || status.available <= 0) continue;
+      const spentShare = status.spent / status.available;
+      if (spentShare < 0.75 || spentShare - elapsed < 0.2) continue;
+      const daysLeft = daysInMonth - day;
+      signals.push({
+        id: `budget-pace-${slug(status.category)}-${monthKey}`,
+        title: `${status.category} is running ahead`,
+        summary: `${Math.round(spentShare * 100)}% of its budget is spent with ${daysLeft} ${daysLeft === 1 ? "day" : "days"} to go.`,
+        detail: `${formatter.format(Math.max(0, status.remaining))} is left for the rest of the month.`,
+        tone: "warning",
+      });
+    }
+  }
+  return signals.slice(0, 3);
+}
