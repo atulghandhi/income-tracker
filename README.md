@@ -79,6 +79,22 @@ price. Detection runs locally in `src/subscriptions.ts` and handles the awkward 
   from the cancelled list so it disappears from the page. A charge that lands after cancelling is
   called out. Decisions live in the ledger (`subscriptionPrefs`) and sync with it.
 
+## Budgets and looking ahead
+
+Any expense category in the Ledger can have a monthly **budget** (hover the folder and choose the
+piggy bank). The folder gets a thin rail: what was spent, then what is still planned, hatched; it
+turns amber from 85% and red when over. A budget can carry what is left (or overspent) into next
+month, or change for one month only. A **Budgets** widget and over-budget warnings sit on the
+Dashboard. Logic lives in `src/categoryBudgets.ts`.
+
+Two Dashboard widgets look ahead: **Crossover** (`src/crossover.ts`), the month investments and
+pensions could pay the regular spending at a 4% withdrawal rate in today's money, and **Age of
+money** (`src/ageOfMoney.ts`), how many days old the money being spent is. Statements in
+**CAMT.053** XML (Irish and EU banks) import through the same review (`src/camt.ts`).
+
+These follow features of [Actual Budget](https://github.com/actualbudget/actual) (MIT); see
+`THIRD_PARTY_NOTICES.md` and the plan for the rest in `docs/ACTUAL_FEATURES_PLAN.md`.
+
 ## Repository layout
 
 - `src/` – the React + Vite web app

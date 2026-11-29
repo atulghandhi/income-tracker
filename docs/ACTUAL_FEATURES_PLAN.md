@@ -1,7 +1,7 @@
 # Features from Actual Budget: master plan
 
 Branch: `claude/actual-features`, built on `claude/planned-vs-actual-money`.
-Status: **in progress** · Written 2026-11-28.
+Status: **in progress** (steps 1–4 of §8 built) · Written 2026-11-28.
 
 Actual Budget (github.com/actualbudget/actual, MIT, "Copyright James Long") has several features The
 Income Tracker lacks. This plan says which ones we take, how each fits the app as it is today, how
@@ -85,19 +85,22 @@ are folders with totals but no limit.
   `categoryBudgetStatus(month, budget)` → `{ limit, spent, planned, remaining, carried, tone }`
   where `spent` is actual rows, `planned` is planned rows, tone is `good` under 85%, `warning` up to
   100%, `danger` over. With `rollover`, last month's unspent (or overspend) carries in, capped at
-  12 months back. Debt payments and transfers into the user's own accounts never count as category
-  spending.
+  12 months back. A budget counts exactly what its ledger folder counts (debt payments included if
+  the person filed them there), so "£320 of £400" never disagrees with the folder total. Months the
+  ledger never held do not carry anything in.
 - **UI.** On a ledger category folder header: a thin progress line under the total, coloured by
   thread colour, with the planned part hatched. The total reads "£320 of £400". At rest nothing else;
   on hover/focus the folder header shows "Budget" (set or edit). Setting a budget is a small popover:
-  amount, "Carry what's left into next month", Save / Remove. Over budget: the remainder turns red
-  and the header gets a quiet dot; no banners.
+  amount, "Carry what's left into next month", Save / Remove. Over budget: the remainder turns red;
+  no banners. On phones (no hover) the button for an unset budget appears once the folder name is
+  tapped, so long names keep their room, and the "left" figure sits under the rail.
 - **Dashboard.** A "Budgets" widget: categories with a budget, sorted by how close they are, with
   "On track" summary. Suggested by `widgetRecs` once one budget exists.
-- **Signals.** `buildFinancialSignals` gains "Groceries is 90% spent with 9 days to go" (warning
-  tone), dismissible like the others.
+- **Signals.** `budgetSignals` adds "Groceries is over budget" (danger) and, in the month being
+  lived, "Groceries is running ahead: 85% spent with 20 days to go" (warning). They join Detected
+  anomalies; ids carry the month so a dismissal does not silence next month.
 - **Tests.** `tests/categoryBudgets.spec.ts`: limit per month, override for one month, rollover
-  carries unspent and overspend, planned counted separately, debt payments and transfers excluded,
+  carries unspent and overspend, planned counted separately, missing months carry nothing,
   rename follows, sync merge of two devices editing different budgets, normalize drops malformed
   entries. E2E: set a budget from a folder, see the progress, privacy mode masks it, mobile.
 
@@ -290,13 +293,18 @@ that already exist:
 
 Each phase ships on its own and leaves the app working.
 
-1. **Foundations:** this plan, `THIRD_PARTY_NOTICES.md`, `src/features.ts` registry. _(done here)_
-2. **F1 CAMT import.** _(done here)_
-3. **F2 Category budgets** (logic, ledger UI, widget, signal, sync). _(done here)_
-4. **F3 Crossover and F4 Age of money** (logic and widgets). _(done here)_
+1. **Foundations:** this plan and `THIRD_PARTY_NOTICES.md`. _Done._ (`src/features.ts` moves to
+   step 7, where the What's new card first needs it.)
+2. **F1 CAMT import.** _Done:_ `src/camt.ts`, `tests/camt.spec.ts`.
+3. **F2 Category budgets** (logic, ledger UI, widget, signal, sync). _Done:_
+   `src/categoryBudgets.ts`, `src/CategoryBudgetPopover.tsx`, `tests/categoryBudgets*.spec.ts`.
+4. **F3 Crossover and F4 Age of money** (logic and widgets). _Done:_ `src/crossover.ts`,
+   `src/ageOfMoney.ts`, `src/CrossoverWidget.tsx`, `src/AgeOfMoneyWidget.tsx`,
+   `tests/crossoverAgeOfMoney.spec.ts`. Glossary entries added.
 5. **F5 Richer rules.**
 6. **F6 Forecast tool** (engine port, worker, page).
-7. **What's new card**, checklist items, tutorial chapters, sample data, glossary.
+7. **What's new card** (with the `src/features.ts` registry), checklist items, tutorial chapters,
+   sample data (budgets, a split, a tag).
 8. **F8 Splits and tags.**
 9. **F7 YNAB import** (needs F8 for splits).
 10. **iOS parity** (separate work, Swift).
