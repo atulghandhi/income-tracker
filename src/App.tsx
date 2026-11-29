@@ -236,7 +236,11 @@ import { buildSampleLedger, sampleCountry } from "./sampleData";
 import { WidgetGrid, type WidgetRenderer } from "./WidgetGrid";
 import { INSIGHT_WIDGET_SPECS, InsightWidgetCard } from "./InsightWidgetCard";
 import HealthPanel from "./HealthPanel";
+import { AgeOfMoneyWidget } from "./AgeOfMoneyWidget";
+import { ageOfMoney } from "./ageOfMoney";
 import { CategoryBudgetPopover } from "./CategoryBudgetPopover";
+import { CrossoverWidget } from "./CrossoverWidget";
+import { DEFAULT_WITHDRAWAL_RATE, crossoverLever, isInvestable, projectCrossover } from "./crossover";
 import { budgetSignals, categoryBudgetStatus, findBudget, monthBudgetStatuses, removeCategoryBudget, renameBudgetCategory, setCategoryBudget, type BudgetEdit } from "./categoryBudgets";
 import { buildCategoryRows, buildExpenseGroups, buildIncomeGroups, buildMonthlyBars, categoryColor, categoryEmoji } from "./ledgerGroups";
 import { buildInsightsModel, visibleSignals } from "./insightsData";
@@ -1459,6 +1463,7 @@ function App() {
       hasRetirementAccount: ledger.accounts.some((account) => retirementTypes.includes(account.type)),
       signalCount: anomalySignals.filter((signal) => signal.id !== "no-urgent-signals").length,
       budgetCount: ledger.categoryBudgets?.length ?? 0,
+      investmentCount: ledger.accounts.filter(isInvestable).length,
     })
       .filter((rec) => available.has(rec.id) && !onPage.has(rec.id) && !dismissedRecs.includes(rec.id))
       .slice(0, 3);
@@ -4086,6 +4091,30 @@ function App() {
             )}
           </article>
         );
+      case "crossover": {
+        const inputs = {
+          accounts: effectiveAccounts,
+          monthlyExpenses: projection.recurringMonthlyExpenses,
+          assumedReturn: ledger.assumedInvestmentReturn,
+          startMonth: getMonthKey(),
+        };
+        const leverAmount = Math.max(50, Math.round(projection.recurringMonthlyExpenses / 10 / 50) * 50);
+        return (
+          <CrossoverWidget
+            result={projectCrossover(inputs)}
+            monthlyExpenses={projection.recurringMonthlyExpenses}
+            leverMonths={crossoverLever(inputs, leverAmount)}
+            leverAmount={leverAmount}
+            withdrawalPercent={DEFAULT_WITHDRAWAL_RATE * 100}
+            formatter={moneyFormatter}
+            privacy={ledger.privacyMode}
+            t={t}
+            onOpenAccounts={() => setActiveView("accounts")}
+          />
+        );
+      }
+      case "age-of-money":
+        return <AgeOfMoneyWidget result={ageOfMoney(ledger.months, isoToday())} t={t} />;
       case "budgets": {
         const statuses = monthBudgetStatuses(ledger, ledger.selectedMonth);
         const over = statuses.filter((status) => status.remaining < 0).length;

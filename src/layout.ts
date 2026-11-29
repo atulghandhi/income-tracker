@@ -236,6 +236,23 @@ const WIDGETS: WidgetDefinition[] = [
     sizes: ["s", "m", "l"],
   },
   {
+    id: "crossover",
+    title: { GB: "Crossover", US: "Crossover" },
+    description: {
+      GB: "When your investments and pensions could pay your regular spending.",
+      US: "When your investments and retirement accounts could pay your regular spending.",
+    },
+    defaultSize: "m",
+    sizes: ["s", "m", "l"],
+  },
+  {
+    id: "age-of-money",
+    title: { GB: "Age of money", US: "Age of money" },
+    description: { GB: "How many days old the money you spend is.", US: "How many days old the money you spend is." },
+    defaultSize: "s",
+    sizes: ["s", "m"],
+  },
+  {
     id: "annual",
     title: { GB: "Annual projection", US: "Annual projection" },
     description: { GB: "The year ahead from this month's plan.", US: "The year ahead from this month's plan." },

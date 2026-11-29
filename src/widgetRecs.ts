@@ -15,6 +15,7 @@ export type WidgetRecInputs = {
   signalCount: number;
   // Optional so callers written before budgets existed still type-check.
   budgetCount?: number;
+  investmentCount?: number;
 };
 
 export type WidgetRec = { id: string; reason: string };
@@ -43,6 +44,8 @@ export function recommendWidgets(inputs: WidgetRecInputs): WidgetRec[] {
   }
   if (inputs.salaryEntered) recs.push({ id: "paycheck", reason: "You've entered your salary" });
   if (inputs.hasRetirementAccount) recs.push({ id: "retirement", reason: "You've added a pension or retirement account" });
+  if ((inputs.investmentCount ?? 0) > 0) recs.push({ id: "crossover", reason: "See when your investments could cover your spending" });
+  if (inputs.monthsWithData >= 2) recs.push({ id: "age-of-money", reason: "How far ahead of your spending you are" });
   if (inputs.signalCount > 0) recs.push({ id: "anomalies", reason: plural(inputs.signalCount, "1 thing worth a look", "# things worth a look") });
   return recs;
 }
