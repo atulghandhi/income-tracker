@@ -57,8 +57,10 @@ test("wizard opens for a fresh user, applies entered data, and lands on a filled
   await expect(page.locator(".summaryStrip")).toContainText("£2,500");
   await expect(page.locator(".summaryStrip")).toContainText("£1,200");
 
-  // Checklist ticked off everything except importing a statement.
-  await expect(page.locator(".gettingStarted")).toContainText("4 of 6 done");
+  // Checklist ticked off everything except importing a statement, and, now there is spending, the
+  // late "set a budget" item has appeared (features.ts).
+  await expect(page.locator(".gettingStarted")).toContainText("4 of 7 done");
+  await expect(page.locator(".gettingStarted")).toContainText("Set a budget for your biggest category");
 
   // The entries landed in the ledger as editable rows.
   await page.getByRole("button", { name: "Ledger" }).click();

@@ -1,7 +1,7 @@
 # Features from Actual Budget: master plan
 
 Branch: `claude/actual-features`, built on `claude/planned-vs-actual-money`.
-Status: **in progress** (steps 1–9 of §8 built) · Written 2026-11-28.
+Status: **built** (all ten steps of §8) · Written 2026-11-28.
 
 Actual Budget (github.com/actualbudget/actual, MIT, "Copyright James Long") has several features The
 Income Tracker lacks. This plan says which ones we take, how each fits the app as it is today, how
@@ -292,6 +292,18 @@ that already exist:
   so the iPhone app never erases them. It will not show them yet. Follow-up: iOS parity (budgets on
   category headers, split display). Confirm with a LinuxTests case that `categoryBudgets`, `splits`
   and `tags` survive a round trip.
+  **As built (step 10):** the Swift merge (`LedgerMerge.swift`) matches the web for budgets (by
+  id, overrides by month), `["amount", "scheduledPayment", "splits"]` and `forecast`, checked by the
+  shared merge fixtures, which now include budgets, splits, tags and forecast edits. The Swift models
+  read and write `splits`, `tags`, `categoryBudgets` and rule `conditions`/`match`/`rename`, and a
+  rule with conditions but no plain pattern is no longer dropped (before, an iPhone save would have
+  deleted it). `Engine/ActualFeatures.swift` ports split totals, tags, budget status and rule
+  conditions; the importer applies rules with conditions first and its learning leaves them alone.
+  The ledger shows a budget bar under each budgeted category, split-aware category totals, a split
+  icon and tags. `ios/LinuxTests/run.sh` now runs `ActualFeaturesTests.swift` too. Not on iOS yet:
+  setting budgets, editing splits or rules, the Forecast tool and YNAB import (all web-only);
+  a rule's rename; and planned rows count as spent in iOS budgets, because this build does not read
+  the plan flag.
 - **Imports.** CSV, OFX, QIF and PDF paths do not change; CAMT and YNAB are new branches before
   them. The dedupe and plan-pairing rules apply to the new formats unchanged.
 - **Rules.** Plain rules keep matching exactly as before (a test pins this on a ledger of real-world

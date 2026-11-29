@@ -38,6 +38,9 @@ function baseLedger(random: () => number): Json {
         recurring: i === 0,
         date: `${month}-1${i}`,
         ...(i === 3 ? { imported: { batchId: "b0", fileName: "bank.csv", rowNumber: i, hash: `h${month}${i}`, originalDescription: "SHOP", importedAt: NOW } } : {}),
+        // A split and a tag (F8): the parts travel with the amount.
+        ...(i === 1 ? { splits: [{ id: "p1", category: "Food", amount: 12 }, { id: "p2", category: "Bills", amount: 8 }] } : {}),
+        ...(i === 2 ? { tags: ["holiday"] } : {}),
       })),
     };
   }
@@ -76,8 +79,32 @@ function baseLedger(random: () => number): Json {
       notes: { notes: "start" },
       todos: { todo: [{ id: "t1", text: "Call bank", done: false, createdAt: NOW }] },
     },
+    // Budgets merge by id, their month overrides month by month; forecast answers field by field.
+    categoryBudgets: [{ id: "b1", category: "Food", amount: 300, startMonth: "2026-09", overrides: { "2026-10": 350 }, createdAt: NOW, updatedAt: NOW }],
+    forecast: { currentAge: 40, retireAge: 67 },
     lastSavedAt: NOW,
   };
+}
+
+// Edits to the features from Actual Budget (docs/ACTUAL_FEATURES_PLAN.md): budgets, forecast
+// settings, splits and tags.
+function mutateFeatures(next: Json, random: () => number, side: string) {
+  const roll = random();
+  const budget = next.categoryBudgets[0];
+  const split = next.months["2026-10"].expenses.find((expense: Json) => expense.id === "exp-2026-10-1");
+  if (roll < 0.2) budget.amount = side === "local" ? 320 : 280;
+  else if (roll < 0.35) budget.overrides = { ...budget.overrides, [side === "local" ? "2026-09" : "2026-11"]: side === "local" ? 200 : 400 };
+  else if (roll < 0.45) next.categoryBudgets.push({ id: `${side}-budget`, category: `${side} cat`, amount: 50, startMonth: "2026-10", createdAt: NOW, updatedAt: NOW });
+  else if (roll < 0.55) next.categoryBudgets = [];
+  else if (roll < 0.68) next.forecast[side === "local" ? "currentAge" : "retireAge"] = side === "local" ? 41 : 60;
+  else if (roll < 0.82 && split) {
+    split.amount = side === "local" ? 30 : 25;
+    split.splits = side === "local" ? [{ id: "p1", category: "Food", amount: 20 }, { id: "p2", category: "Bills", amount: 10 }] : [{ id: "p1", category: "Food", amount: 25 - 8 }, { id: "p2", category: "Bills", amount: 8 }];
+  } else if (roll < 0.9 && split) delete split.splits;
+  else {
+    const tagged = next.months["2026-09"].expenses[0];
+    if (tagged) tagged.tags = [...(tagged.tags ?? []), side];
+  }
 }
 
 // Edits to the newer root fields, so the Swift merge is held to the same rules for them.
@@ -148,6 +175,7 @@ function mutate(state: Json, random: () => number, side: string): Json {
     }
   }
   if (random() < 0.7) mutateSettings(next, random, side);
+  if (random() < 0.6) mutateFeatures(next, random, side);
   next.selectedMonth = side === "local" ? "2026-09" : "2026-10";
   return JSON.parse(JSON.stringify(next));
 }

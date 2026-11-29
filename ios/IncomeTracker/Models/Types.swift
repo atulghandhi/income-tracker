@@ -114,6 +114,8 @@ public struct IncomeEntry: Codable, Identifiable, Hashable, Sendable {
     /// Which layer decided the category ("user" is never overridden by automation).
     /// Mirrors CategorySource in src/types.ts; kept as a raw string for forward compatibility.
     public var categorySource: String?
+    /// Tags of its own ("holiday"); "#words" in the name count too. See ActualFeatures.swift.
+    public var tags: [String]?
 
     public init(
         id: String,
@@ -126,8 +128,10 @@ public struct IncomeEntry: Codable, Identifiable, Hashable, Sendable {
         imported: ImportedTransactionMeta? = nil,
         accountId: String? = nil,
         seededFrom: SeededFromRef? = nil,
-        categorySource: String? = nil
+        categorySource: String? = nil,
+        tags: [String]? = nil
     ) {
+        self.tags = tags
         self.id = id
         self.source = source
         self.amount = amount
@@ -142,7 +146,7 @@ public struct IncomeEntry: Codable, Identifiable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, source, amount, color, recurring, date, category, imported, accountId, seededFrom, categorySource
+        case id, source, amount, color, recurring, date, category, imported, accountId, seededFrom, categorySource, tags
     }
 
     /// Mirrors `normalizeMonths` in App.tsx. An empty colour is filled in by the
@@ -159,8 +163,24 @@ public struct IncomeEntry: Codable, Identifiable, Hashable, Sendable {
         accountId = c.lenientNonEmptyString(.accountId)
         seededFrom = c.lenientValue(SeededFromRef.self, .seededFrom)
         categorySource = c.lenientNonEmptyString(.categorySource)
+        tags = normalizeTags(c.lenientValue([String].self, .tags))
         // Migration: untagged manual entries become recurring, imported rows become one-off.
         recurring = c.lenientOptionalBool(.recurring) ?? (imported == nil)
+    }
+}
+
+/// One part of a split transaction. Mirrors `SplitPart` in src/types.ts.
+public struct SplitPart: Codable, Hashable, Sendable {
+    public var id: String
+    public var category: String
+    public var amount: Double
+    public var note: String?
+
+    public init(id: String, category: String, amount: Double, note: String? = nil) {
+        self.id = id
+        self.category = category
+        self.amount = amount
+        self.note = note
     }
 }
 
@@ -187,6 +207,10 @@ public struct ExpenseEntry: Codable, Identifiable, Hashable, Sendable {
     public var seededFrom: SeededFromRef?
     /// See IncomeEntry.categorySource.
     public var categorySource: String?
+    /// Parts in other categories that add up to `amount` (src/splits.ts). A split that no longer
+    /// adds up is dropped on load, as on the web.
+    public var splits: [SplitPart]?
+    public var tags: [String]?
 
     public init(
         id: String,
@@ -202,8 +226,12 @@ public struct ExpenseEntry: Codable, Identifiable, Hashable, Sendable {
         scheduledPayment: Bool? = nil,
         toAccountId: String? = nil,
         seededFrom: SeededFromRef? = nil,
-        categorySource: String? = nil
+        categorySource: String? = nil,
+        splits: [SplitPart]? = nil,
+        tags: [String]? = nil
     ) {
+        self.splits = splits
+        self.tags = tags
         self.id = id
         self.name = name
         self.category = category
@@ -221,7 +249,7 @@ public struct ExpenseEntry: Codable, Identifiable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, category, amount, color, recurring, date, imported, accountId, debtAccountId, scheduledPayment, toAccountId, seededFrom, categorySource
+        case id, name, category, amount, color, recurring, date, imported, accountId, debtAccountId, scheduledPayment, toAccountId, seededFrom, categorySource, splits, tags
     }
 
     public init(from decoder: Decoder) throws {
@@ -239,6 +267,8 @@ public struct ExpenseEntry: Codable, Identifiable, Hashable, Sendable {
         toAccountId = c.lenientNonEmptyString(.toAccountId)
         seededFrom = c.lenientValue(SeededFromRef.self, .seededFrom)
         categorySource = c.lenientNonEmptyString(.categorySource)
+        splits = normalizeSplits(c.lenientValue([SplitPart].self, .splits), amount: amount)
+        tags = normalizeTags(c.lenientValue([String].self, .tags))
         recurring = c.lenientOptionalBool(.recurring) ?? (imported == nil)
     }
 }
@@ -461,6 +491,11 @@ public struct CategoryRule: Codable, Identifiable, Hashable, Sendable {
     public var kind: TransactionKind
     /// For debt-payment rules: future imports matching this pattern auto-link to this account.
     public var debtAccountId: String?
+    /// Richer rules (docs/ACTUAL_FEATURES_PLAN.md, F5): conditions matched instead of `pattern`,
+    /// "all" (nil) or "any" of them, and a name to give what they match. See ActualFeatures.swift.
+    public var conditions: [RuleCondition]?
+    public var match: String?
+    public var rename: String?
     public var createdAt: String
     public var updatedAt: String
 
@@ -470,6 +505,9 @@ public struct CategoryRule: Codable, Identifiable, Hashable, Sendable {
         category: String,
         kind: TransactionKind,
         debtAccountId: String? = nil,
+        conditions: [RuleCondition]? = nil,
+        match: String? = nil,
+        rename: String? = nil,
         createdAt: String,
         updatedAt: String
     ) {
@@ -478,12 +516,15 @@ public struct CategoryRule: Codable, Identifiable, Hashable, Sendable {
         self.category = category
         self.kind = kind
         self.debtAccountId = debtAccountId
+        self.conditions = conditions
+        self.match = match
+        self.rename = rename
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, pattern, category, kind, debtAccountId, createdAt, updatedAt
+        case id, pattern, category, kind, debtAccountId, conditions, match, rename, createdAt, updatedAt
     }
 
     /// Mirrors `normalizeCategoryRules`: rules without a pattern or category are dropped
@@ -492,7 +533,9 @@ public struct CategoryRule: Codable, Identifiable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let pattern = (c.lenientString(.pattern) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let category = (c.lenientString(.category) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !pattern.isEmpty, !category.isEmpty else {
+        // A rule with conditions (made on the web) may have no plain pattern; it is still a rule.
+        let conditions = c.lenientArray(RuleCondition.self, .conditions)
+        guard !pattern.isEmpty || !conditions.isEmpty, !category.isEmpty else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
                                                    debugDescription: "Category rule without pattern or category"))
         }
@@ -501,9 +544,51 @@ public struct CategoryRule: Codable, Identifiable, Hashable, Sendable {
         self.category = category
         kind = c.lenientValue(TransactionKind.self, .kind) ?? .expense
         debtAccountId = c.lenientNonEmptyString(.debtAccountId)
+        self.conditions = conditions.isEmpty ? nil : conditions
+        match = conditions.isEmpty ? nil : c.lenientNonEmptyString(.match)
+        rename = conditions.isEmpty ? nil : c.lenientNonEmptyString(.rename)
         let now = isoTimestampNow()
         createdAt = c.lenientNonEmptyString(.createdAt) ?? now
         updatedAt = c.lenientNonEmptyString(.updatedAt) ?? now
+    }
+}
+
+/// One condition of a richer rule. Mirrors `RuleCondition` in src/types.ts; `value` is text, a
+/// number, [min, max] or a list, so it stays an untyped JSON value.
+public struct RuleCondition: Codable, Hashable, Sendable {
+    public var field: String
+    public var op: String
+    public var value: JSONValue
+
+    public init(field: String, op: String, value: JSONValue) {
+        self.field = field
+        self.op = op
+        self.value = value
+    }
+}
+
+/// A monthly limit on a spending category. Mirrors `CategoryBudget` in src/types.ts.
+public struct CategoryBudget: Codable, Identifiable, Hashable, Sendable {
+    public var id: String
+    public var category: String
+    public var amount: Double
+    public var startMonth: String
+    public var rollover: Bool?
+    /// One-month changes, by "YYYY-MM".
+    public var overrides: [String: Double]?
+    public var createdAt: String
+    public var updatedAt: String
+
+    public init(id: String, category: String, amount: Double, startMonth: String, rollover: Bool? = nil,
+                overrides: [String: Double]? = nil, createdAt: String, updatedAt: String) {
+        self.id = id
+        self.category = category
+        self.amount = amount
+        self.startMonth = startMonth
+        self.rollover = rollover
+        self.overrides = overrides
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
     }
 }
 
@@ -733,6 +818,8 @@ public struct LedgerState: Codable, Hashable, Sendable {
     public var assumedInvestmentReturn: Double
     public var categoryRules: [CategoryRule]
     public var nameRules: [NameRule]
+    /// Category budgets (docs/ACTUAL_FEATURES_PLAN.md, F2); nil when the ledger has none.
+    public var categoryBudgets: [CategoryBudget]?
     public var importBatches: [ImportBatch]
     public var privacyMode: Bool
     /// Stage C opt-in (web-controlled today); optional so Codable round-trips it.
@@ -840,7 +927,7 @@ public struct LedgerState: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case schemaVersion, currency, selectedMonth, months, goals, goalPlannerSurplus,
              goalsHorizonMonths, ledgerGoalId, savingsTarget, accounts, defaultAccountId, assumedInvestmentReturn,
-             categoryRules, nameRules, importBatches, privacyMode, aiCategorizationEnabled, lastSavedAt
+             categoryRules, nameRules, categoryBudgets, importBatches, privacyMode, aiCategorizationEnabled, lastSavedAt
     }
 
     /// Keys written by schema < 7 (`goal`) and < 5 (`debts`).
@@ -935,6 +1022,7 @@ public struct LedgerState: Codable, Hashable, Sendable {
             .map { max(-50, min(50, $0)) } ?? DEFAULT_INVESTMENT_RETURN
         categoryRules = c.lenientArray(CategoryRule.self, .categoryRules)
         nameRules = c.lenientArray(NameRule.self, .nameRules)
+        categoryBudgets = c.contains(.categoryBudgets) ? c.lenientArray(CategoryBudget.self, .categoryBudgets) : nil
         importBatches = c.lenientArray(ImportBatch.self, .importBatches)
         privacyMode = c.lenientBool(.privacyMode, default: false)
         aiCategorizationEnabled = c.lenientOptionalBool(.aiCategorizationEnabled) ?? false

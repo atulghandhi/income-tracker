@@ -228,7 +228,7 @@ public func buildImportRow(
     noteOverride: String? = nil
 ) -> CsvImportRow {
     let suggestion = suggestCategory(description: description, amount: amount,
-                                     rules: state.categoryRules, bankCategory: bankCategory)
+                                     rules: state.categoryRules, bankCategory: bankCategory, date: date)
     let fallbackHash = createTransactionHash(date: date, description: description, amount: amount)
     let hash: String
     if let externalId {
@@ -281,7 +281,7 @@ public func isTransferDescription(_ description: String, rules: [CategoryRule]) 
     let normalized = normalizeMerchant(description)
     guard !normalized.isEmpty else { return false }
     return rules.contains { rule in
-        rule.kind == .transfer && descriptionMatchesPattern(normalized, pattern: rule.pattern)
+        rule.kind == .transfer && !rule.hasConditions && descriptionMatchesPattern(normalized, pattern: rule.pattern)
     }
 }
 
@@ -435,7 +435,9 @@ public func commitImport(
 public func mergeCategoryRules(_ existing: [CategoryRule], rows: [CsvImportRow], timestamp: String) -> [CategoryRule] {
     var order: [String] = []
     var byPattern: [String: CategoryRule] = [:]
-    for rule in existing {
+    // Rules with conditions (made on the web) are the person's own work: learning never replaces them.
+    let conditionRules = existing.filter(\.hasConditions)
+    for rule in existing where !rule.hasConditions {
         if byPattern[rule.pattern] == nil { order.append(rule.pattern) }
         byPattern[rule.pattern] = rule
     }
@@ -458,14 +460,14 @@ public func mergeCategoryRules(_ existing: [CategoryRule], rows: [CsvImportRow],
         )
     }
 
-    return Array(order.compactMap { byPattern[$0] }.suffix(120))
+    return conditionRules + Array(order.compactMap { byPattern[$0] }.suffix(120))
 }
 
 /// Adds or refreshes a "transfer between my accounts" rule for a payee pattern.
 /// Mirrors `upsertTransferRule` in App.tsx.
 public func upsertTransferRule(_ rules: [CategoryRule], pattern: String, timestamp: String) -> [CategoryRule] {
     var next = rules
-    if let index = next.firstIndex(where: { $0.pattern == pattern }) {
+    if let index = next.firstIndex(where: { $0.pattern == pattern && !$0.hasConditions }) {
         next[index].category = "Transfers"
         next[index].kind = .transfer
         next[index].updatedAt = timestamp
@@ -525,7 +527,8 @@ public func learnCategoryRule(
     guard !pattern.isEmpty, !category.isEmpty else { return 0 }
 
     let timestamp = isoTimestampNow()
-    var rules = state.categoryRules
+    var rules = state.categoryRules.filter { !$0.hasConditions }
+    let conditionRules = state.categoryRules.filter(\.hasConditions)
     if let index = rules.firstIndex(where: { $0.pattern == pattern }) {
         rules[index].category = category
         rules[index].kind = kind
@@ -540,7 +543,7 @@ public func learnCategoryRule(
             updatedAt: timestamp
         ))
     }
-    state.categoryRules = Array(rules.suffix(120))
+    state.categoryRules = conditionRules + Array(rules.suffix(120))
 
     let anchorColor = state.months.keys.sorted()
         .flatMap { state.months[$0]?.expenses ?? [] }
@@ -1078,9 +1081,19 @@ public func categoryColor(for category: String) -> String {
 /// Mirrors `suggestCategory` in importer.ts: saved rules, then near-miss rule
 /// matches, then system rules, then the bank's own category, then sign heuristics.
 func suggestCategory(description: String, amount: Double,
-                     rules: [CategoryRule], bankCategory: String) -> CategorySuggestion {
+                     rules allRules: [CategoryRule], bankCategory: String,
+                     date: String? = nil, accountId: String? = nil) -> CategorySuggestion {
     let normalized = normalizeMerchant(description)
     let canonical = canonicalizeMerchant(description)
+
+    // Rules with conditions first, most specific first (ActualFeatures.swift).
+    let raw = description.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    let row = RuleRow(texts: Array(Set([raw, normalized, canonical].filter { !$0.isEmpty })), amount: amount, accountId: accountId, date: date)
+    if let rule = findConditionRule(allRules, row) {
+        return CategorySuggestion(kind: rule.kind, category: rule.category, confidence: 0.97, note: "Matched your rule",
+                                  debtAccountId: rule.kind == .debtPayment ? rule.debtAccountId : nil, source: "rule")
+    }
+    let rules = allRules.filter { !$0.hasConditions }
 
     // Saved (learned) rule — highest priority. Matched against the raw
     // normalisation and the alias-expanded form.
