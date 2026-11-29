@@ -3,7 +3,7 @@ import { colors, getMonthKey } from "./finance";
 import { applyNameRules } from "./nameRules";
 import { dateOrderFor, regionOf } from "./region";
 import { findConditionRule, hasConditions, type RuleRow } from "./ruleConditions";
-import type { CategoryRule, CategorySource, LedgerState, MonthBudget, SplitPart, TransactionKind } from "./types";
+import type { CategoryRule, CategorySource, LedgerState, MonthBudget, TransactionKind } from "./types";
 
 export type CsvImportRow = {
   id: string;
@@ -48,9 +48,8 @@ export type CsvImportRow = {
   // Imports that know each row's own account (YNAB's register spans several); otherwise the
   // review's one account applies.
   accountId?: string;
-  // Carried onto the entry: YNAB flags become tags, YNAB splits become parts (F7, F8).
+  // Carried onto the entry: YNAB flags become tags.
   tags?: string[];
-  splits?: SplitPart[];
 };
 
 export type LedgerMatch = {

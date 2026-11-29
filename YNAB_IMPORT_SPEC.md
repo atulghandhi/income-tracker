@@ -4,11 +4,12 @@ Status: **Built** (branch `claude/actual-features`, 2026-11-29) · Last updated:
 
 > **As built, and what changed from this draft.** `src/ynab.ts`, `src/YnabAccountsSection.tsx`,
 > `src/YnabPlanDialog.tsx`; tests in `tests/ynab.spec.ts` and `tests/ynab-e2e.spec.ts` with fixtures
-> in `tests/fixtures/ynab/`. Since this draft the app gained per-entry accounts, budgets and splits
+> in `tests/fixtures/ynab/`. Since this draft the app gained per-entry accounts, budgets and tags
 > (docs/ACTUAL_FEATURES_PLAN.md), so: register rows keep **their own YNAB account** (§2's
 > "account-agnostic" no longer holds); transfers link both accounts (a payment to a card becomes a
-> debt payment to it) and are kept once, from the side the money left; "Split (1/n)" rows become one
-> transaction with parts; YNAB flags become tags; and the Plan dialog can turn the latest month's
+> debt payment to it) and are kept once, from the side the money left; "Split (1/n)" rows import as one
+> transaction per part, each in its own category; a card's interest starts from the month of the
+> import, because YNAB's register already holds every interest charge before it; YNAB flags become tags; and the Plan dialog can turn the latest month's
 > Assigned amounts into budgets (opt-in, never over an existing budget). Not built: the per-import
 > currency selector. Amounts are read in the ledger's currency and the review says nothing about
 > currency, because a ledger has one currency. Files import one at a time: the Plan, then the

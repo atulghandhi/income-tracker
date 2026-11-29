@@ -9,7 +9,7 @@ import {
 } from "./importer";
 import { categoryColor } from "./ledgerGroups";
 import { dateOrderFor, regionOf } from "./region";
-import type { Account, AccountClass, AccountType, LedgerState, SplitPart } from "./types";
+import type { Account, AccountClass, AccountType, LedgerState } from "./types";
 
 // Importing a YNAB export (YNAB_IMPORT_SPEC.md, with docs/ACTUAL_FEATURES_PLAN.md F7). YNAB exports
 // two CSVs: the Register (every transaction, per account) and the Plan (categories by month). The
@@ -180,26 +180,10 @@ export function parseYnabRegister({
     const account = record.account?.trim() ? draftFor(record.account) : null;
     const date = dateOf(record);
 
-    // "Split (1/3)" rows that follow each other make one transaction with parts.
-    const split = SPLIT_MEMO.exec((record.memo ?? "").trim());
-    let group = [record];
-    if (split && split[1] === "1") {
-      const count = Number(split[2]);
-      const candidate = records.slice(index, index + count);
-      const sameTransaction = candidate.every(
-        (other, at) =>
-          other.account === record.account &&
-          other.date === record.date &&
-          (other.payee ?? "") === (record.payee ?? "") &&
-          SPLIT_MEMO.exec((other.memo ?? "").trim())?.[1] === String(at + 1),
-      );
-      if (candidate.length === count && sameTransaction) {
-        group = candidate;
-        index += count - 1;
-      }
-    }
-
-    const signed = Math.round(group.reduce((sum, item) => sum + signedOf(item), 0) * 100) / 100;
+    // A YNAB split lists each part as its own "Split (1/3)" row with its own category and amount.
+    // Each part imports as its own transaction, in its own category.
+    const splitPart = SPLIT_MEMO.exec((record.memo ?? "").trim());
+    const signed = Math.round(signedOf(record) * 100) / 100;
     if (!signed) continue;
     const description =
       payee || SPLIT_MEMO.exec(record.memo ?? "")?.[3] || record.memo?.trim() || "YNAB transaction";
@@ -242,26 +226,15 @@ export function parseYnabRegister({
       continue;
     }
 
-    if (group.length > 1) {
-      const parts: SplitPart[] = group.map((item, at) => ({
-        id: `part-${at + 1}`,
-        category:
-          cleanYnabCategory(item["category group/category"] || item.category || "") || "Unsorted",
-        amount: Math.abs(Math.round(signedOf(item) * 100) / 100),
-      }));
-      row.splits = parts;
-      row.category = parts[0].category;
-      row.suggestedCategory = parts[0].category;
-    }
     // Money YNAB filed under "Ready to Assign" is income.
     const readyToAssign = /ready to assign/i.test(record["category group/category"] || record.category || "");
     if (readyToAssign && signed > 0) {
       rows.push({ ...row, kind: "income", suggestedKind: "income", category: "Income", suggestedCategory: "Income", confidence: 0.95, note: "Income in YNAB", categorySource: "bank" });
       continue;
     }
-    if (category || group.length > 1) {
+    if (category) {
       // The category the person chose in YNAB beats any guess.
-      const chosen = group.length > 1 ? row.category : category;
+      const chosen = category;
       rows.push({
         ...row,
         kind: signed > 0 ? "income" : "expense",
@@ -270,10 +243,7 @@ export function parseYnabRegister({
         suggestedCategory: chosen,
         color: categoryColor(chosen, index),
         confidence: 0.95,
-        note:
-          group.length > 1
-            ? `Split in YNAB across ${group.length} categories`
-            : "Category from YNAB",
+        note: splitPart ? `Part ${splitPart[1]} of ${splitPart[2]} of a split in YNAB` : "Category from YNAB",
         categorySource: "bank",
       });
     } else {
@@ -374,15 +344,21 @@ export function parseYnabPlan(text: string): YnabPlan {
 // Applies the review's account drafts: a matched account gets YNAB's balance as of its starting
 // date (transactions after it move it, as for any typed balance); the rest are created with the
 // ids their rows already point at.
+//
+// A debt's interest starts from the current month: YNAB's register already holds every interest
+// charge since the starting balance, so charging the account's rate over those months as well would
+// count it twice. Its transactions still all move it (balanceSetOn is the starting date).
 export function applyYnabAccounts(
   accounts: Account[],
   drafts: YnabAccountDraft[],
   pickColor: (used: string[]) => string,
+  currentMonthKey: string,
 ): Account[] {
+  const interestFrom = (draft: YnabAccountDraft) => (draft.accountClass === "debt" && currentMonthKey > draft.balanceDate.slice(0, 7) ? currentMonthKey : draft.balanceDate.slice(0, 7));
   const next = accounts.map((account) => {
     const draft = drafts.find((item) => item.include && item.matchExistingId === account.id);
     if (!draft) return account;
-    return { ...account, balance: draft.balance, balanceSetOn: draft.balanceDate, balanceAsOf: draft.balanceDate.slice(0, 7), ledgerOffset: 0 };
+    return { ...account, balance: draft.balance, balanceSetOn: draft.balanceDate, balanceAsOf: interestFrom(draft), ledgerOffset: 0 };
   });
   for (const draft of drafts) {
     if (!draft.include || draft.matchExistingId) continue;
@@ -400,7 +376,7 @@ export function applyYnabAccounts(
       creditLimit: 0,
       minimumPayment: 0,
       dueDay: 1,
-      balanceAsOf: draft.balanceDate.slice(0, 7),
+      balanceAsOf: interestFrom(draft),
       promoAsOf: draft.balanceDate.slice(0, 7),
       balanceSetOn: draft.balanceDate,
       ledgerOffset: 0,

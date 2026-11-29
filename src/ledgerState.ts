@@ -7,8 +7,7 @@
 // would erase them for everyone.
 
 import { normalizeConditions } from "./ruleConditions";
-import { normalizeSplits, normalizeTags } from "./splits";
-import { normalizeForecastSettings } from "./monteCarlo/settings";
+import { normalizeTags } from "./tags";
 import { normalizeCategoryBudgets } from "./categoryBudgets";
 import { syncLinkedGoals, linkSavingsTransfers } from "./accountLinks";
 import { assignMissingAccounts, distinctAccountColors, isoToday } from "./accountFlow";
@@ -160,7 +159,6 @@ export function normalizeStateFields(rawState: Partial<LedgerState>): LedgerStat
       ...(state.sidebar ? { sidebar: normalizeSidebarChoice(state.sidebar) } : {}),
       // v9 → v10: ledgers saved before the Allocate page existed start on the default plan.
       allocation: keepExtras(state.allocation, normalizeAllocationSettings(state.allocation)),
-      ...forecastField(state.forecast),
       // The Insights widgets' own data (looks, dismissed warnings, notes, to-dos).
       insights: keepExtras(state.insights, normalizeInsightsState(state.insights)),
       ...normalizeKnownCreditScore(state.knownCreditScore),
@@ -233,8 +231,7 @@ function normalizeMonths(months: LedgerState["months"] | undefined, fallback: Le
               color: expense.color || colors[(index + 2) % colors.length],
               // Migration: untagged manual entries become recurring, imported rows become one-off.
               recurring: typeof expense.recurring === "boolean" ? expense.recurring : !expense.imported,
-              // F8: splits that no longer add up are dropped; tags deduped and lowercased.
-              splits: normalizeSplits(expense.splits, finiteNumber(expense.amount, 0)),
+              // Tags deduped and lowercased.
               tags: normalizeTags(expense.tags),
             }))
           : [],
@@ -485,10 +482,4 @@ export function ledgerSummary(state: LedgerState): { months: number; transaction
     }
   }
   return { months, transactions };
-}
-
-// Forecast settings stay absent until the person sets one, so older ledgers are unchanged.
-function forecastField(raw: unknown): { forecast?: LedgerState["forecast"] } {
-  const forecast = normalizeForecastSettings(raw);
-  return forecast ? { forecast } : {};
 }

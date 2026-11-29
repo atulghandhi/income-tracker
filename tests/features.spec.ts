@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { biggestCategory, featureChecklistItems, FEATURES_RELEASE, whatsNewFeatures, type FeatureContext } from "../src/features";
+import { FEATURES_RELEASE, whatsNewFeatures, type FeatureContext } from "../src/features";
 import { createInitialState } from "../src/finance";
 import type { Account, ExpenseEntry, LedgerState } from "../src/types";
 
-// The feature registry behind What's new and the late checklist items (docs/ACTUAL_FEATURES_PLAN.md §4).
+// The feature registry behind the What's new card (docs/ACTUAL_FEATURES_PLAN.md §4).
 
 const expense = (category: string, amount: number): ExpenseEntry => ({
   id: `${category}-${amount}`,
@@ -24,8 +24,8 @@ const pension = { id: "p", name: "Pension", accountClass: "investment", type: "p
 
 test("an existing user sees what applies to them, at most three, once", () => {
   const ctx = context({ ...withSpending, accounts: [pension], importBatches: [{ id: "b" } as never] });
-  expect(whatsNewFeatures(ctx, "2000-01-01", []).map((feature) => feature.id)).toEqual(["budgets", "forecast", "rules"]);
-  expect(whatsNewFeatures(ctx, "2000-01-01", ["budgets"]).map((feature) => feature.id)).toEqual(["forecast", "rules", "splits"]);
+  expect(whatsNewFeatures(ctx, "2000-01-01", []).map((feature) => feature.id)).toEqual(["budgets", "rules", "tags"]);
+  expect(whatsNewFeatures(ctx, "2000-01-01", ["budgets", "rules"]).map((feature) => feature.id)).toEqual(["tags"]);
 });
 
 test("someone who started after the release never gets the card", () => {
@@ -35,22 +35,4 @@ test("someone who started after the release never gets the card", () => {
 test("nothing applies to an empty ledger; CAMT only for Ireland or euros", () => {
   expect(whatsNewFeatures(context(), "2000-01-01", [])).toEqual([]);
   expect(whatsNewFeatures(context({ country: "IE", currency: "EUR" }), "2000-01-01", []).map((feature) => feature.id)).toEqual(["camt"]);
-});
-
-test("late checklist items appear when they make sense and tick themselves", () => {
-  expect(featureChecklistItems(context(), false)).toEqual([]);
-  const items = featureChecklistItems(context({ ...withSpending, accounts: [pension] }), false);
-  expect(items.map((item) => [item.id, item.done])).toEqual([["budget", false], ["forecast", false]]);
-  const done = featureChecklistItems(
-    context({ ...withSpending, accounts: [pension], categoryBudgets: [{ id: "b" } as never] }, "US"),
-    true,
-  );
-  expect(done.map((item) => item.done)).toEqual([true, true]);
-  expect(done[1].label).toBe("See the range for your retirement");
-});
-
-test("the biggest category leaves out unsorted money and debt payments", () => {
-  const months = { "2026-11": { incomes: [], expenses: [expense("Unsorted", 900), expense("Debt payments", 500), ...withSpending.months["2026-11"].expenses], note: "" } };
-  expect(biggestCategory({ months }, "2026-11")).toBe("Food");
-  expect(biggestCategory({ months }, "2026-10")).toBeNull();
 });

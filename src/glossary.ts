@@ -9,9 +9,5 @@ export const FINANCIAL_GLOSSARY: Record<string, string> = {
   "Snowball": "Pay the minimum on each debt, then put spare money towards the smallest balance first.",
   Budget: "A monthly limit on a spending category. Planned payments count towards it before they happen, so you can see what is already spoken for.",
   "Carry over": "Moving what is left of a budget (or the amount overspent) into the next month's budget for the same category.",
-  Crossover: "The point where what your investments could pay each year, at a sustainable withdrawal rate such as 4%, covers your regular spending.",
-  "Age of money": "How many days, on average, the money you spend has been with you. Over 30 days means you are living on last month's income.",
-  Split: "One transaction shared between categories, like a supermarket shop that was part food and part household. Each part counts in its own category; the transaction keeps its full amount.",
   Tag: "A label you add to transactions across categories and months, like #holiday. Search for it in the Ledger to see what it all came to.",
-  Percentile: "Where a result sits among all the futures played out. The 10th percentile is lower than 90% of them; the 50th (the median) is the typical one.",
 };

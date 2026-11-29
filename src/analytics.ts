@@ -68,7 +68,6 @@ export type AnalyticsEvent =
   | "income_grouped" // { action: "create"|"join" } — incomes grouped by drag and drop
   | "budget_set" // { created, rollover, one_month } — a category budget was set or changed
   | "budget_removed" // {}
-  | "split_saved" // { parts } — a transaction split across categories
   | "tag_searched" // {} — the ledger search was a #tag (never which tag)
   | "whats_new" // { action: "show"|"dismiss", id } — the Dashboard's What's new card
   | "rule_saved" // { created, conditions, applied } — a rule with conditions was saved in the editor

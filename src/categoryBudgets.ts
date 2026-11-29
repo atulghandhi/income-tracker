@@ -1,4 +1,3 @@
-import { expenseParts, partAmountIn } from "./splits";
 import { createId, shiftMonth } from "./finance";
 import type { CategoryBudget, ExpenseEntry, LedgerState, MonthBudget } from "./types";
 
@@ -55,8 +54,7 @@ export function budgetLimitForMonth(budget: CategoryBudget, monthKey: string): n
 function categoryRows(month: MonthBudget | undefined, category: string): ExpenseEntry[] {
   if (!month) return [];
   const key = budgetKey(category);
-  // A split counts towards every category it has a part in (F8).
-  return month.expenses.filter((expense) => expenseParts(expense).some((part) => budgetKey(part.category) === key));
+  return month.expenses.filter((expense) => budgetKey(expense.category) === key);
 }
 
 export function categoryUsage(
@@ -66,7 +64,7 @@ export function categoryUsage(
   let spent = 0;
   let planned = 0;
   for (const expense of categoryRows(month, category)) {
-    const amount = partAmountIn(expense, category);
+    const amount = Math.max(0, Number(expense.amount) || 0);
     if (expense.planned) planned += amount;
     else spent += amount;
   }
@@ -171,11 +169,20 @@ export function setCategoryBudget(
     if (edit.onlyThisMonth) {
       next.overrides = { ...budget.overrides, [monthKey]: amount };
     } else {
+      // A new standing amount applies from this month on. Earlier months keep the limit they had,
+      // so raising a budget in December does not turn October's overspend into an underspend.
+      if (amount !== budget.amount && monthKey > budget.startMonth) {
+        const frozen: Record<string, number> = { ...budget.overrides };
+        for (let key = budget.startMonth, steps = 0; key < monthKey && steps < 600; key = shiftMonth(key, 1), steps += 1) {
+          if (!Number.isFinite(frozen[key])) frozen[key] = budget.amount;
+        }
+        next.overrides = frozen;
+      }
       next.amount = amount;
       // A standing change from an earlier month moves the start back so that month is covered too.
       if (monthKey < budget.startMonth) next.startMonth = monthKey;
-      if (budget.overrides?.[monthKey] !== undefined) {
-        const { [monthKey]: _dropped, ...rest } = budget.overrides;
+      if (next.overrides?.[monthKey] !== undefined) {
+        const { [monthKey]: _dropped, ...rest } = next.overrides;
         if (Object.keys(rest).length) next.overrides = rest;
         else delete next.overrides;
       }

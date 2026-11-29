@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
     localStorage.setItem("hasSeenLanding", "1");
     localStorage.setItem("onboardingComplete", "1");
     localStorage.setItem("gettingStartedDismissed", "1");
-    localStorage.setItem("tutorialSeenPages", JSON.stringify(["dashboard", "settings", "ledger", "forecast"]));
+    localStorage.setItem("tutorialSeenPages", JSON.stringify(["dashboard", "settings", "ledger"]));
     localStorage.setItem("it_statement_notify", "off");
     localStorage.setItem("it_widget_recs_seen", "1");
   });
@@ -25,23 +25,15 @@ test("shows once, Show me goes to the feature, and dismissing hides it for good"
   const card = page.getByRole("region", { name: "What's new" });
   await expect(card).toBeVisible();
   await expect(card).toContainText("Budgets");
-  await expect(card).toContainText("Forecast");
+  await expect(card).toContainText("Tags");
 
-  await card.locator("li", { hasText: "Forecast" }).getByRole("button", { name: "Show me" }).click();
-  await expect(page).toHaveURL(/\/forecast/);
+  await card.locator("li", { hasText: "Budgets" }).getByRole("button", { name: "Show me" }).click();
+  await expect(page).toHaveURL(/\/ledger/);
 
   await page.goto("/dashboard");
-  await expect(card).not.toContainText("Forecast");
+  await expect(card).not.toContainText("Budgets");
   await card.getByRole("button", { name: "Dismiss what's new" }).click();
   await expect(card).toBeHidden();
   await page.reload();
-  await expect(page.getByRole("region", { name: "What's new" })).toBeHidden();
-});
-
-test("the Settings switch turns it off", async ({ page }) => {
-  await page.goto("/settings");
-  await page.getByRole("switch", { name: "Show what's new on the Dashboard" }).click();
-  await page.goto("/dashboard");
-  await expect(page.locator(".dashboardGrid, .widgetGrid").first()).toBeVisible();
   await expect(page.getByRole("region", { name: "What's new" })).toBeHidden();
 });

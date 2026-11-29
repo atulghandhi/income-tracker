@@ -110,7 +110,6 @@ export function mergeLedgerStates(
     taxProfile: mergeObjectFields,
     healthPlan: mergeObjectFields,
     allocation: mergeObjectFields,
-    forecast: mergeObjectFields,
     // One decision per subscription, by id.
     subscriptionPrefs: mergeIdList,
     insights: mergeInsights,

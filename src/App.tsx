@@ -1,7 +1,7 @@
 import { FinancialGlossary } from "./FinancialGlossary";
 import { TutorialOverlay } from "./GuidedTour";
 import { DashboardExportControls } from "./DashboardExportControls";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Analytics } from "@vercel/analytics/react";
 import { applyFrame, readStoredGrain, readStoredHue, storeFrame } from "./frame";
@@ -17,8 +17,6 @@ import {
   Clock3,
   AlertCircle,
   Calculator,
-  ChartSpline,
-  Split,
   Hash,
   Landmark,
   ArrowDown,
@@ -102,6 +100,7 @@ import {
   getMonthKey,
   isValidMonthKey,
   deriveLiveAccounts,
+  rebaseDebtToToday,
   estimateDebtPayoff,
   recurringAccountTransfersByAccount,
   runGoalSequence,
@@ -239,35 +238,19 @@ import { buildSampleLedger, sampleCountry } from "./sampleData";
 import { WidgetGrid, type WidgetRenderer } from "./WidgetGrid";
 import { INSIGHT_WIDGET_SPECS, InsightWidgetCard } from "./InsightWidgetCard";
 import HealthPanel from "./HealthPanel";
-import { AgeOfMoneyWidget } from "./AgeOfMoneyWidget";
-import { ageOfMoney } from "./ageOfMoney";
 import { CategoryBudgetPopover } from "./CategoryBudgetPopover";
-import { RuleEditor } from "./RuleEditor";
-import { SplitEditor } from "./SplitEditor";
-import { allTags, expenseParts, hasTag, isSplit, normalizeTag, parseTags, tagTotals, validSplits } from "./splits";
-import { ForecastView } from "./ForecastView";
+import { allTags, carriedTags, hasTag, normalizeTag, parseTags, tagTotals } from "./tags";
 import { WhatsNewCard } from "./WhatsNewCard";
-import { YnabAccountsSection } from "./YnabAccountsSection";
-import { YnabPlanDialog } from "./YnabPlanDialog";
 import { applyYnabAccounts, detectYnabFile, parseYnabPlan, parseYnabRegister, type YnabAccountDraft, type YnabPlan } from "./ynab";
-import { WhatsNewSetting } from "./WhatsNewSetting";
 import {
-  biggestCategory,
-  featureChecklistItems,
   markFeaturesSeen,
   readFirstSeen,
-  readForecastOpened,
   readSeenFeatures,
-  readWhatsNewOff,
   whatsNewFeatures,
-  writeForecastOpened,
-  writeWhatsNewOff,
   type FeatureId,
 } from "./features";
 import { applyRuleToLedger, countRuleMatches, saveConditionRule, type RuleDraft } from "./ruleApply";
 import { describeRuleConditions } from "./ruleConditions";
-import { CrossoverWidget } from "./CrossoverWidget";
-import { DEFAULT_WITHDRAWAL_RATE, crossoverLever, isInvestable, projectCrossover } from "./crossover";
 import { budgetSignals, categoryBudgetStatus, findBudget, monthBudgetStatuses, removeCategoryBudget, renameBudgetCategory, setCategoryBudget, type BudgetEdit } from "./categoryBudgets";
 import { buildCategoryRows, buildExpenseGroups, buildIncomeGroups, buildMonthlyBars, categoryColor, categoryEmoji } from "./ledgerGroups";
 import { buildInsightsModel, visibleSignals } from "./insightsData";
@@ -325,7 +308,6 @@ import {
   type FeedbackType,
 } from "./supabase";
 import type {
-  SplitPart,
   Account,
   AccountClass,
   AccountType,
@@ -353,6 +335,11 @@ import type {
   TransactionKind,
 } from "./types";
 
+
+// Screens few people open load only when they do, so they never weigh on everyone's first visit.
+const RuleEditor = lazy(() => import("./RuleEditor").then((module) => ({ default: module.RuleEditor })));
+const YnabPlanDialog = lazy(() => import("./YnabPlanDialog").then((module) => ({ default: module.YnabPlanDialog })));
+const YnabAccountsSection = lazy(() => import("./YnabAccountsSection").then((module) => ({ default: module.YnabAccountsSection })));
 
 // The day the "plans past their date" card was dismissed; it stays away for the rest of that day.
 const DUE_PLANS_DISMISSED_KEY = "it_due_plans_dismissed";
@@ -507,22 +494,6 @@ const TUTORIALS_GB: Record<AppView, PageTutorial> = {
       },
     ],
   },
-  forecast: {
-    title: "Will your money last?",
-    badge: "Forecast",
-    steps: [
-      {
-        heading: "",
-        bullets: [
-          "Your pensions, ISAs and investments from Accounts are played out a thousand times, each with different returns and inflation.",
-          "The headline says in how many of ten futures your money lasts to the age you choose. The shaded band is the middle 80% of futures; the line is a typical one.",
-          "Change when you stop work, what you'll spend and your State Pension, and the answer updates.",
-          "Pensions only open from 57, so the forecast won't draw on them before then.",
-          "An estimate in today's money, not advice. Returns are assumptions; More assumptions lets you replay real market history instead.",
-        ],
-      },
-    ],
-  },
   subscriptions: {
     title: "Everything you pay for repeatedly",
     badge: "Subscriptions",
@@ -664,22 +635,6 @@ const TUTORIALS_US: Record<AppView, PageTutorial> = {
           "Charts compare every strategy against paying minimums only: interest, debt-free date, payments and card utilization.",
           "Choose where savings go too — highest safe APY, highest expected return, tax-advantaged accounts or your goals.",
           "Illustrations from your figures, not advice — free credit counseling is linked at the bottom.",
-        ],
-      },
-    ],
-  },
-  forecast: {
-    title: "Will your money last?",
-    badge: "Forecast",
-    steps: [
-      {
-        heading: "",
-        bullets: [
-          "Your pensions, 401(k)s, IRAs and investments from Accounts are played out a thousand times, each with different returns and inflation.",
-          "The headline says in how many of ten futures your money lasts to the age you choose. The shaded band is the middle 80% of futures; the line is a typical one.",
-          "Change when you stop work, what you'll spend and your Social Security, and the answer updates.",
-          "401(k)s and IRAs only open from 59½, so the forecast won't draw on them before then.",
-          "An estimate in today's money, not advice. Returns are assumptions; More assumptions lets you replay real market history instead.",
         ],
       },
     ],
@@ -865,7 +820,6 @@ function App() {
   const [ynabPlan, setYnabPlan] = useState<YnabPlan | null>(null);
   const [ynabCategories, setYnabCategories] = useState<string[]>([]);
   const ynabCardNamesRef = useRef<string[]>([]);
-  const [splitEditor, setSplitEditor] = useState<{ expenseId: string; x: number; y: number } | null>(null);
   const [ruleEditor, setRuleEditor] = useState<{ ruleId?: string; initialName?: string; initialCategory?: string } | null>(null);
   const [ledger, setLedger] = useState<LedgerState>(() => createInitialState(initialCountry(window.location.pathname, detectCountryFromBrowser())));
   // Which homepage a first-time visitor sees: "/us/" or a US visitor on "/" gets the US copy.
@@ -1239,8 +1193,7 @@ function App() {
         searchTag
           ? hasTag(expense, searchTag)
           : expense.name.toLowerCase().includes(normalizedQuery) ||
-            expense.category.toLowerCase().includes(normalizedQuery) ||
-            (expense.splits ?? []).some((part) => part.category.toLowerCase().includes(normalizedQuery)),
+            expense.category.toLowerCase().includes(normalizedQuery),
       ),
     );
   }, [currentMonth.expenses, expenseGroups, normalizedQuery, searchTag]);
@@ -1471,7 +1424,6 @@ function App() {
         debtCount: ledger.accounts.filter((account) => isDebtClass(account) && account.balance > 0).length,
         monthlySurplus: projection.monthlySurplus,
         hasGoals: ledger.goals.length > 0,
-        investmentCount: ledger.accounts.filter(isInvestable).length,
       }),
     [setupProgress.income, setupProgress.pay, ledger.accounts, projection.monthlySurplus, ledger.goals.length],
   );
@@ -1532,23 +1484,16 @@ function App() {
   // Widgets the ledger's data now supports, offered on the dashboard until added or dismissed.
   const [dismissedRecs, setDismissedRecs] = useState<string[]>(readDismissedRecs);
   const [widgetRecsRetired, setWidgetRecsRetired] = useState(() => readFlag(WIDGET_RECS_SEEN_KEY));
-  // What's new (features.ts): when this device started, which lines were seen, and the switch.
+  // What's new (features.ts): when this device started, and which lines were seen.
   const [firstSeen, setFirstSeen] = useState<string | null>(null);
   const [whatsNewSeen, setWhatsNewSeen] = useState<FeatureId[]>(readSeenFeatures);
-  const [whatsNewOff, setWhatsNewOff] = useState(readWhatsNewOff);
-  const [forecastOpened, setForecastOpened] = useState(readForecastOpened);
   useEffect(() => {
     if (!hydrated || firstSeen) return;
     // The dev sample is a demo, not news; it never marks this device.
     setFirstSeen(DEV_SAMPLE_COUNTRY ? isoToday() : readFirstSeen(setupProgress.income || setupProgress.expenses, isoToday()));
   }, [hydrated]);
-  useEffect(() => {
-    if (activeView !== "forecast" || forecastOpened) return;
-    writeForecastOpened();
-    setForecastOpened(true);
-  }, [activeView]);
   const featureContext = { state: ledger, region };
-  const whatsNew = firstSeen && !whatsNewOff ? whatsNewFeatures(featureContext, firstSeen, whatsNewSeen) : [];
+  const whatsNew = firstSeen ? whatsNewFeatures(featureContext, firstSeen, whatsNewSeen) : [];
 
   // "Show me": go to the feature's page and light it up for a moment.
   function spotlight(selector: string | undefined) {
@@ -1567,21 +1512,6 @@ function App() {
     setWhatsNewSeen((current) => Array.from(new Set([...current, ...ids])));
   }
 
-  // Checklist: open the budget for the month's biggest category, from its folder.
-  function startBiggestBudget() {
-    setActiveView("ledger");
-    const category = biggestCategory(ledger, ledger.selectedMonth);
-    window.setTimeout(() => {
-      const header = category
-        ? document.querySelector<HTMLInputElement>(`.expenseGroup input.categoryNameInput[value="${CSS.escape(category)}"]`)?.closest<HTMLElement>(".expenseGroupHeader")
-        : null;
-      const button = header?.querySelector<HTMLElement>(".categoryBudgetButton");
-      if (category && button) {
-        header!.scrollIntoView({ behavior: "smooth", block: "center" });
-        openBudgetEditor(category, button);
-      } else spotlight(".panel.expense");
-    }, 150);
-  }
   const widgetRecsCheckedRef = useRef(false);
   const widgetRecs = useMemo(() => {
     const onPage = new Set(dashboardLayout.widgets.map((widget) => widget.id));
@@ -1598,7 +1528,6 @@ function App() {
       hasRetirementAccount: ledger.accounts.some((account) => retirementTypes.includes(account.type)),
       signalCount: anomalySignals.filter((signal) => signal.id !== "no-urgent-signals").length,
       budgetCount: ledger.categoryBudgets?.length ?? 0,
-      investmentCount: ledger.accounts.filter(isInvestable).length,
     })
       .filter((rec) => available.has(rec.id) && !onPage.has(rec.id) && !dismissedRecs.includes(rec.id))
       .slice(0, 3);
@@ -2487,10 +2416,7 @@ function App() {
         if (expense.id !== id) return expense;
         // Typing a different amount into a planned debt payment confirms what was actually paid.
         const confirms = expense.scheduledPayment && "amount" in patch && patch.amount !== expense.amount;
-        const next = { ...expense, ...patch, ...(confirms ? { scheduledPayment: false } : {}) };
-        // A new amount no longer matches the split's parts, so the row goes back to one category.
-        if ("amount" in patch && expense.splits && !validSplits(next)) delete next.splits;
-        return next;
+        return { ...expense, ...patch, ...(confirms ? { scheduledPayment: false } : {}) };
       }),
     }));
   }
@@ -2724,11 +2650,14 @@ function App() {
       anchored.ledgerOffset = 0;
     }
     if ("promoMonths" in patch) anchored.promoAsOf = getMonthKey();
+    // New interest terms on a debt apply from today, not from when its balance was typed.
+    const termsChange = !("balance" in patch) && ["rate", "promoRate", "promoMonths"].some((key) => key in patch);
     updateLedger((current) => {
-      let accounts = current.accounts.map((account) => (account.id === id ? { ...account, ...anchored } : account));
+      const base = termsChange ? rebaseDebtToToday(current, id) : current.accounts;
+      let accounts = base.map((account) => (account.id === id ? { ...account, ...anchored } : account));
       if ("balance" in patch) {
         // Today's ledger rows on this account are already in the figure the user typed.
-        const counted = countedFlowFor(id, accounts, current.months);
+        const counted = countedFlowFor(id, accounts, current.months, isoToday(), { autoConfirmPlans: current.autoConfirmPlans });
         accounts = accounts.map((account) => (account.id === id ? { ...account, ledgerOffset: -counted } : account));
       }
       return { ...current, accounts };
@@ -3714,41 +3643,6 @@ function App() {
     setToast("Transfer rule removed");
   }
 
-  function openSplitEditor(expenseId: string, x: number, y: number) {
-    setCategoryMenu(null);
-    setSplitEditor({ expenseId, x: x - 160, y: y + 8 });
-  }
-
-  function saveSplit(expenseId: string, parts: SplitPart[]) {
-    offerUndo();
-    updateCurrentMonth((month) => ({
-      ...month,
-      expenses: month.expenses.map((expense) => {
-        if (expense.id !== expenseId) return expense;
-        // The row stays in its folder when that is one of the parts, else moves to the first part's.
-        const home = parts.some((part) => part.category.toLowerCase() === expense.category.trim().toLowerCase()) ? expense.category : parts[0].category;
-        return { ...expense, category: home, splits: parts, categorySource: "user" as const };
-      }),
-    }));
-    setSplitEditor(null);
-    setToast(`Split across ${parts.length} categories`);
-    track("split_saved", { parts: parts.length });
-  }
-
-  function removeSplit(expenseId: string) {
-    offerUndo();
-    updateCurrentMonth((month) => ({
-      ...month,
-      expenses: month.expenses.map((expense) => {
-        if (expense.id !== expenseId) return expense;
-        const { splits: _splits, ...rest } = expense;
-        return rest;
-      }),
-    }));
-    setSplitEditor(null);
-    setToast("Split undone");
-  }
-
   function saveRuleFromEditor(draft: RuleDraft, applyToPast: boolean) {
     const editingId = ruleEditor?.ruleId;
     const timestamp = new Date().toISOString();
@@ -3815,7 +3709,7 @@ function App() {
       const replaced = new Map<string, NonNullable<CsvImportRow["replaces"]>>();
 
       // YNAB accounts first, so rows and transfers can point at them.
-      const accounts = ynabDrafts.length ? applyYnabAccounts(current.accounts, ynabDrafts, pickAccountColor) : current.accounts;
+      const accounts = ynabDrafts.length ? applyYnabAccounts(current.accounts, ynabDrafts, pickAccountColor, getMonthKey()) : current.accounts;
       const byId = new Map(accounts.map((account) => [account.id, account]));
       rowsToImport.forEach((row, index) => {
         const month = months[row.monthKey] ?? seedMonthFromPrevious();
@@ -3889,7 +3783,7 @@ function App() {
             accountId: keptAccount(rowAccount(row)),
             categorySource: row.categorySource,
             keptApart,
-            ...(row.tags?.length ? { tags: row.tags } : {}),
+            ...carriedTags(row, planned),
           };
           months[row.monthKey] = {
             ...month,
@@ -3914,8 +3808,7 @@ function App() {
           accountId: keptAccount(rowAccount(row)),
           categorySource: row.categorySource,
           keptApart,
-          ...(row.tags?.length ? { tags: row.tags } : {}),
-          ...(row.splits && validSplits({ amount: Math.abs(row.amount), splits: row.splits }) ? { splits: row.splits } : {}),
+          ...carriedTags(row, planned),
         };
         months[row.monthKey] = {
           ...month,
@@ -4359,31 +4252,6 @@ function App() {
             )}
           </article>
         );
-      case "crossover": {
-        const inputs = {
-          accounts: effectiveAccounts,
-          monthlyExpenses: projection.recurringMonthlyExpenses,
-          assumedReturn: ledger.assumedInvestmentReturn,
-          startMonth: getMonthKey(),
-        };
-        const leverAmount = Math.max(50, Math.round(projection.recurringMonthlyExpenses / 10 / 50) * 50);
-        return (
-          <CrossoverWidget
-            result={projectCrossover(inputs)}
-            monthlyExpenses={projection.recurringMonthlyExpenses}
-            leverMonths={crossoverLever(inputs, leverAmount)}
-            leverAmount={leverAmount}
-            withdrawalPercent={DEFAULT_WITHDRAWAL_RATE * 100}
-            formatter={moneyFormatter}
-            privacy={ledger.privacyMode}
-            t={t}
-            onOpenAccounts={() => setActiveView("accounts")}
-            onOpenForecast={() => setActiveView("forecast")}
-          />
-        );
-      }
-      case "age-of-money":
-        return <AgeOfMoneyWidget result={ageOfMoney(ledger.months, isoToday())} t={t} />;
       case "budgets": {
         const statuses = monthBudgetStatuses(ledger, ledger.selectedMonth);
         const over = statuses.filter((status) => status.remaining < 0).length;
@@ -4534,7 +4402,6 @@ function App() {
       blurb: region === "US" ? "Gross salary to take-home after federal, state and FICA" : "Gross salary to take-home after tax, NI and student loan",
     },
     allocate: { id: "allocate", label: "Allocate", icon: <Coins size={20} />, blurb: "Plan the fastest way to pay off debt and where spare money goes" },
-    forecast: { id: "forecast", label: "Forecast", icon: <ChartSpline size={20} />, blurb: "See how many possible futures your pensions and investments last" },
     goals: { id: "goals", label: "Goals", icon: <Target size={20} />, blurb: "Save towards things you want and see when you'll get there" },
   };
   const hiddenViews = toolPrefs.hidden ?? [];
@@ -5202,11 +5069,6 @@ function App() {
                       done: setupProgress.imported,
                       action: () => csvInputRef.current?.click(),
                     },
-                    // Late items that appear once they make sense (features.ts).
-                    ...featureChecklistItems(featureContext, forecastOpened).map((item) => ({
-                      ...item,
-                      action: item.id === "budget" ? startBiggestBudget : () => setActiveView("forecast"),
-                    })),
                   ]}
                   onRestartSetup={() => setOnboardingOpen(true)}
                   onDismiss={() => {
@@ -5824,26 +5686,9 @@ function App() {
                                   onPeek={(origin) => openPeek({ kind: "expense", id: expense.id, monthKey: ledger.selectedMonth }, origin)}
                                   arriveIndex={arrivalOrder.get(expense.id)}
                                   quietAccount={isUsualAccount(expense.accountId)}
-                                  onOpenSplit={(x, y) => openSplitEditor(expense.id, x, y)}
                                 />
                               );
                             })}
-                            {/* Parts of split rows in other folders that count here (F8). */}
-                            {!categoryCollapsed &&
-                              group.incoming?.map(({ entry, amount, from }) => (
-                                <button
-                                  key={`${entry.id}-in`}
-                                  type="button"
-                                  className="splitIncoming"
-                                  onClick={(event) => openSplitEditor(entry.id, event.clientX, event.clientY)}
-                                  aria-label={`${entry.name}: part of a split in ${from}`}
-                                >
-                                  <Split size={13} aria-hidden="true" />
-                                  <span>{entry.name}</span>
-                                  <em>part of a split in {from}</em>
-                                  <b className={ledger.privacyMode ? "masked" : undefined}>{moneyFormatter.format(amount)}</b>
-                                </button>
-                              ))}
                           </div>
                         );
                       })
@@ -6182,30 +6027,6 @@ function App() {
             />
           )}
 
-          {activeView === "forecast" && (
-            <ForecastView
-              accounts={effectiveAccounts}
-              region={region}
-              settings={ledger.forecast}
-              monthlySpending={projection.recurringMonthlyExpenses}
-              crossoverLabel={(() => {
-                const crossing = projectCrossover({
-                  accounts: effectiveAccounts,
-                  monthlyExpenses: projection.recurringMonthlyExpenses,
-                  assumedReturn: ledger.assumedInvestmentReturn,
-                  startMonth: getMonthKey(),
-                });
-                return crossing.monthKey && crossing.monthIndex ? formatMonth(crossing.monthKey) : null;
-              })()}
-              formatter={moneyFormatter}
-              symbol={currencySymbol}
-              privacy={ledger.privacyMode}
-              t={t}
-              onChange={(patch) => updateLedger((current) => ({ ...current, forecast: { ...current.forecast, ...patch } }))}
-              onOpenAccounts={() => setActiveView("accounts")}
-            />
-          )}
-
           {activeView === "allocate" && (
             <AllocateView
               comparison={allocationPlan}
@@ -6306,11 +6127,11 @@ function App() {
                     <div className="dataAction">
                       <Upload size={20} />
                       <h3>Import data</h3>
-                      <p>Review bank transactions from a CSV, OFX, QIF, CAMT or PDF statement, or restore a previous JSON backup.</p>
+                      <p>Review bank transactions from a CSV, OFX, QIF, CAMT (XML) or PDF statement, or a YNAB export, or restore a previous JSON backup.</p>
                       <div className="buttonRow">
                         <button className="commandButton" type="button" onClick={() => csvInputRef.current?.click()}>
                           <FileSpreadsheet size={16} />
-                          Import CSV / OFX / QIF / PDF
+                          Import a statement
                         </button>
                         <button className="commandButton" type="button" onClick={() => void importFromClipboard()}>
                           <ClipboardPaste size={16} />
@@ -6362,14 +6183,6 @@ function App() {
 
               <div className="settingsRow">
                 <div className="settingsStack">
-                  <PlanSettingsPanel autoConfirm={Boolean(ledger.autoConfirmPlans)} onChange={setAutoConfirmPlans} />
-                  <WhatsNewSetting
-                    on={!whatsNewOff}
-                    onChange={(on) => {
-                      writeWhatsNewOff(!on);
-                      setWhatsNewOff(!on);
-                    }}
-                  />
                   <MonthlyReminderPanel
                     bankSlug={bankSlug}
                     onBankChange={setBankSlug}
@@ -6389,6 +6202,8 @@ function App() {
                     }
                   />
                 </div>
+                <div className="settingsStack">
+                  <PlanSettingsPanel autoConfirm={Boolean(ledger.autoConfirmPlans)} onChange={setAutoConfirmPlans} />
               <article className="settingsPanel transferRulesPanel">
                 <PanelTitle title="Transfer rules" icon={<Repeat size={17} />} />
                 <p className="panelSubcopy">
@@ -6436,6 +6251,7 @@ function App() {
                   </p>
                 )}
               </article>
+                </div>
               </div>
 
               <div className="settingsRow">
@@ -6803,55 +6619,40 @@ function App() {
         )}
 
         {ynabPlan && (
-          <YnabPlanDialog
-            plan={ynabPlan}
-            formatter={moneyFormatter}
-            budgeted={(ledger.categoryBudgets ?? []).map((budget) => budget.category)}
-            onApply={applyYnabPlan}
-            onClose={() => setYnabPlan(null)}
-          />
-        )}
-
-        {splitEditor && currentMonth.expenses.some((expense) => expense.id === splitEditor.expenseId) && (
-          <SplitEditor
-            expense={currentMonth.expenses.find((expense) => expense.id === splitEditor.expenseId)!}
-            categories={categoryOptions.map((option) => option.name)}
-            symbol={currencySymbol}
-            formatter={moneyFormatter}
-            privacy={ledger.privacyMode}
-            x={splitEditor.x}
-            y={splitEditor.y}
-            onSave={(parts) => saveSplit(splitEditor.expenseId, parts)}
-            onRemove={
-              isSplit(currentMonth.expenses.find((expense) => expense.id === splitEditor.expenseId)!)
-                ? () => removeSplit(splitEditor.expenseId)
-                : undefined
-            }
-            onClose={() => setSplitEditor(null)}
-          />
+          <Suspense fallback={null}>
+            <YnabPlanDialog
+              plan={ynabPlan}
+              formatter={moneyFormatter}
+              budgeted={(ledger.categoryBudgets ?? []).map((budget) => budget.category)}
+              onApply={applyYnabPlan}
+              onClose={() => setYnabPlan(null)}
+            />
+          </Suspense>
         )}
 
         {ruleEditor && (
-          <RuleEditor
-            rule={ruleEditor.ruleId ? ledger.categoryRules.find((rule) => rule.id === ruleEditor.ruleId) : undefined}
-            initialName={ruleEditor.initialName}
-            initialCategory={ruleEditor.initialCategory}
-            expenseCategories={importCategoryOptions.filter((name) => !["Income", "Transfers", "Unsorted"].includes(name))}
-            incomeCategories={Array.from(new Set(["Income", "Salary", ...Object.values(ledger.months).flatMap((month) => month.incomes.map((income) => income.category ?? "").filter(Boolean))]))}
-            accounts={ledger.accounts}
-            symbol={currencySymbol}
-            countMatches={(draft) => countRuleMatches(ledger, saveConditionRule([], draft, "", "preview").rule)}
-            onSave={saveRuleFromEditor}
-            onDelete={
-              ruleEditor.ruleId
-                ? () => {
-                    removeCategoryRule(ruleEditor.ruleId!);
-                    setRuleEditor(null);
-                  }
-                : undefined
-            }
-            onClose={() => setRuleEditor(null)}
-          />
+          <Suspense fallback={null}>
+            <RuleEditor
+              rule={ruleEditor.ruleId ? ledger.categoryRules.find((rule) => rule.id === ruleEditor.ruleId) : undefined}
+              initialName={ruleEditor.initialName}
+              initialCategory={ruleEditor.initialCategory}
+              expenseCategories={importCategoryOptions.filter((name) => !["Income", "Transfers", "Unsorted"].includes(name))}
+              incomeCategories={Array.from(new Set(["Income", "Salary", ...Object.values(ledger.months).flatMap((month) => month.incomes.map((income) => income.category ?? "").filter(Boolean))]))}
+              accounts={ledger.accounts}
+              symbol={currencySymbol}
+              countMatches={(draft) => countRuleMatches(ledger, saveConditionRule([], draft, "", "preview").rule)}
+              onSave={saveRuleFromEditor}
+              onDelete={
+                ruleEditor.ruleId
+                  ? () => {
+                      removeCategoryRule(ruleEditor.ruleId!);
+                      setRuleEditor(null);
+                    }
+                  : undefined
+              }
+              onClose={() => setRuleEditor(null)}
+            />
+          </Suspense>
         )}
 
         {budgetEditor && (
@@ -6891,7 +6692,6 @@ function App() {
             onUngroup={() => ungroupExpense(menuExpense.id)}
             onLinkDebt={(debtAccountId) => linkExpenseToDebt(menuExpense.id, debtAccountId)}
             onLinkSavings={(toAccountId) => linkExpenseToSavings(menuExpense.id, toAccountId)}
-            onSplit={() => openSplitEditor(menuExpense.id, categoryMenu.x + 160, categoryMenu.y)}
           />
         )}
       </div>
@@ -7590,7 +7390,11 @@ function ImportReviewModal({
           </span>
         </div>
 
-        {review.ynab && <YnabAccountsSection drafts={review.ynab.accounts} formatter={formatter} privacy={privacy} onChange={onYnabAccountChange} />}
+        {review.ynab && (
+          <Suspense fallback={null}>
+            <YnabAccountsSection drafts={review.ynab.accounts} formatter={formatter} privacy={privacy} onChange={onYnabAccountChange} />
+          </Suspense>
+        )}
 
         {review.canFlip && review.signInverted && (
           <div className="signFlipBanner" role="status">
@@ -8010,7 +7814,6 @@ function CategoryContextMenu({
   onUngroup,
   onLinkDebt,
   onLinkSavings,
-  onSplit,
 }: {
   expense: ExpenseEntry;
   options: CategoryOption[];
@@ -8024,7 +7827,6 @@ function CategoryContextMenu({
   onUngroup: () => void;
   onLinkDebt: (debtAccountId: string | undefined) => void;
   onLinkSavings: (toAccountId: string | undefined) => void;
-  onSplit: () => void;
 }) {
   return (
     <div
@@ -8035,11 +7837,6 @@ function CategoryContextMenu({
       onClick={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.preventDefault()}
     >
-      <button className="contextMenuItem contextMenuSplit" type="button" role="menuitem" onClick={onSplit}>
-        <Split size={14} />
-        <span>{isSplit(expense) ? "Edit split" : "Split across categories"}</span>
-      </button>
-      <span className="contextMenuDivider" />
       <div className="contextMenuTitle">
         <span>Move to category</span>
         <strong>{expense.name}</strong>
@@ -8490,11 +8287,9 @@ function ExpenseRow({
   uncounted,
   plan,
   onMarkPaid,
-  onOpenSplit,
 }: {
   expense: ExpenseEntry;
   account?: Account;
-  onOpenSplit?: (x: number, y: number) => void;
   uncounted?: UncountedReason | null;
   plan?: PlanState;
   onMarkPaid?: () => void;
@@ -8594,17 +8389,6 @@ function ExpenseRow({
         )}
         {/* A planned row always repeats (it comes from the account), and its clock already names
             the account, so it shows neither the link badge nor the repeat toggle. */}
-        {isSplit(expense) && (
-          <button
-            className="debtLinkBadge splitBadge"
-            type="button"
-            aria-label={`Split: ${expenseParts(expense).map((part) => `${part.category} ${privacy ? "" : formatter.format(part.amount)}`.trim()).join(", ")}. Edit split`}
-            data-tip={`Split: ${expenseParts(expense).map((part) => `${part.category} ${privacy ? "•••" : formatter.format(part.amount)}`).join(" · ")}`}
-            onClick={(event) => onOpenSplit?.(event.clientX, event.clientY)}
-          >
-            <Split size={15} />
-          </button>
-        )}
         {(expense.tags ?? []).filter((tag) => !parseTags(expense.name).includes(tag)).slice(0, 2).map((tag) => (
           <span key={tag} className="tagChip">
             #{tag}

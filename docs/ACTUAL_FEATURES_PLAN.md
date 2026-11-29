@@ -1,7 +1,22 @@
 # Features from Actual Budget: master plan
 
-Branch: `claude/actual-features`, built on `claude/planned-vs-actual-money`.
-Status: **built** (all ten steps of §8) · Written 2026-11-28.
+Branch: `claude/actual-features`, built on `claude/planned-vs-actual-money`; trimmed on
+`claude/actual-features-trimmed`.
+Status: **built, then trimmed** (see below) · Written 2026-11-28 · Trimmed 2026-11-29.
+
+> **Trimmed after review (2026-11-29).** To keep the app light for newcomers, four features were
+> taken out again: **F3 Crossover**, **F4 Age of money**, **F6 the Forecast tool** (and with it the
+> Monte Carlo engine and Actual's ported tests) and the **splits** half of **F8**. Tags stay. The two
+> late checklist items (§4) and the Settings → What's new switch went too: the What's new card
+> already shows each line once and dismisses for good. A YNAB "Split (1/n)" row now imports as one
+> transaction per part. Fixes made at the same time: changing a debt's interest terms re-anchors it
+> at today's live balance first (no interest charged backwards), YNAB debts start their interest
+> from the import month (YNAB's register already holds every interest charge), changing a budget's
+> standing amount keeps earlier months at the limit they had, and a bank row that replaces a planned
+> row keeps that row's tags. The rule editor and YNAB screens load only when opened. The iOS code
+> still reads and merges `splits` and `forecast` (it was not changed here, for want of a Swift
+> toolchain); nothing on the web writes them any more, and the merge rules keep both platforms in
+> step. The sections below describe the original plan; F3, F4, F6 and splits are not in the app.
 
 Actual Budget (github.com/actualbudget/actual, MIT, "Copyright James Long") has several features The
 Income Tracker lacks. This plan says which ones we take, how each fits the app as it is today, how

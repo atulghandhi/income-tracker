@@ -2,16 +2,9 @@
 
 ## Actual Budget
 
-Parts of this app are ported from or follow [Actual Budget](https://github.com/actualbudget/actual)
-(commit 87616c52b). Ported files say so in a header comment:
-
-- `src/monteCarlo/simulation.ts` and `src/monteCarlo/historicalReturns.ts`: Actual's Monte Carlo
-  retirement engine and historical returns, nearly unchanged.
-- `src/monteCarlo/metaTypes.ts`: the engine's config types.
-- `tests/monteCarloActual.spec.ts`: Actual's tests for that engine.
-
-Features that follow Actual's design without copying its code: CAMT.053 import (`src/camt.ts`),
-category budgets, the crossover date, age of money, and rule conditions (`src/ruleConditions.ts`).
+Some features follow the design of [Actual Budget](https://github.com/actualbudget/actual)
+(commit 87616c52b) without copying its code: CAMT.053 import (`src/camt.ts`), category budgets
+(`src/categoryBudgets.ts`), rule conditions (`src/ruleConditions.ts`) and tags (`src/tags.ts`).
 
 Actual Budget is released under the MIT licence:
 

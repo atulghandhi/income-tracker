@@ -79,34 +79,26 @@ price. Detection runs locally in `src/subscriptions.ts` and handles the awkward 
   from the cancelled list so it disappears from the page. A charge that lands after cancelling is
   called out. Decisions live in the ledger (`subscriptionPrefs`) and sync with it.
 
-## Budgets and looking ahead
+## Budgets, rules, tags and more imports
 
 Any expense category in the Ledger can have a monthly **budget** (hover the folder and choose the
 piggy bank). The folder gets a thin rail: what was spent, then what is still planned, hatched; it
 turns amber from 85% and red when over. A budget can carry what is left (or overspent) into next
-month, or change for one month only. A **Budgets** widget and over-budget warnings sit on the
-Dashboard. Logic lives in `src/categoryBudgets.ts`.
-
-Two Dashboard widgets look ahead: **Crossover** (`src/crossover.ts`), the month investments and
-pensions could pay the regular spending at a 4% withdrawal rate in today's money, and **Age of
-money** (`src/ageOfMoney.ts`), how many days old the money being spent is. Statements in
-**CAMT.053** XML (Irish and EU banks) import through the same review (`src/camt.ts`).
+month, or change for one month only; changing the amount applies from that month on, so earlier
+months keep the limit they had. A **Budgets** widget and over-budget warnings sit on the Dashboard.
+Logic lives in `src/categoryBudgets.ts`.
 
 Settings → **Category rules** can match on more than the bank text: name, amount (over, under,
 between, about), account and day of the month, joined by all or any, with an optional rename
 (`src/ruleConditions.ts`, `src/RuleEditor.tsx`).
 
-**Forecast** (a tool under More tools, suggested once a pension or investment exists) plays out a
-thousand futures for those accounts with Actual Budget's Monte Carlo engine (`src/monteCarlo/`), in
-a Web Worker, and says in how many of ten the money lasts.
-
-Ledger rows can be **split** across categories (right-click a row) and **tagged** with
-`#words` in their name; searching `#holiday` shows the tag's total across months
-(`src/splits.ts`). A **YNAB** export imports too: Plan.csv for categories and budgets, then
-Register.csv for accounts and transactions (`src/ynab.ts`, `YNAB_IMPORT_SPEC.md`).
+Ledger rows can be **tagged** with `#words` in their name; searching `#holiday` shows the tag's
+total across months (`src/tags.ts`). Statements in **CAMT.053** XML (Irish and EU banks) import
+through the same review (`src/camt.ts`), and so does a **YNAB** export: Plan.csv for categories and
+budgets, then Register.csv for accounts and transactions (`src/ynab.ts`, `YNAB_IMPORT_SPEC.md`).
 
 These follow features of [Actual Budget](https://github.com/actualbudget/actual) (MIT); see
-`THIRD_PARTY_NOTICES.md` and the plan for the rest in `docs/ACTUAL_FEATURES_PLAN.md`.
+`THIRD_PARTY_NOTICES.md` and `docs/ACTUAL_FEATURES_PLAN.md`.
 
 ## Repository layout
 

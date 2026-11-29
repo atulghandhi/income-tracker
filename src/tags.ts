@@ -1,74 +1,10 @@
-import type { ExpenseEntry, IncomeEntry, MonthBudget, SplitPart } from "./types";
+import type { IncomeEntry, MonthBudget } from "./types";
 
-// Split transactions and tags (docs/ACTUAL_FEATURES_PLAN.md, F8). A split keeps the transaction's
-// amount on the row, so an older client still totals the month correctly, and lists the parts
-// that make it up. Everything that totals spending by category goes through expenseParts, so the
-// ledger folders, budgets, the dashboard and Money flow all agree. Tags follow Actual Budget's
-// idea: "#holiday" in a name is a tag, and a transaction can carry tags of its own as well.
-
-const CENT = 0.005;
+// Tags (docs/ACTUAL_FEATURES_PLAN.md, F8), after Actual Budget's idea: "#holiday" in a name is a
+// tag, and a transaction can carry tags of its own as well (YNAB flags arrive as tags).
 
 function round(value: number): number {
   return Math.round(value * 100) / 100;
-}
-
-// The parts, when they make a valid split: two or more, each with a category and a positive
-// amount, adding up to the transaction. Anything else is not a split.
-export function validSplits(expense: Pick<ExpenseEntry, "amount" | "splits">): SplitPart[] | null {
-  const parts = expense.splits;
-  if (!Array.isArray(parts) || parts.length < 2) return null;
-  if (parts.some((part) => !part.category?.trim() || !(part.amount > 0))) return null;
-  const sum = parts.reduce((total, part) => total + part.amount, 0);
-  return Math.abs(sum - expense.amount) < CENT ? parts : null;
-}
-
-export function isSplit(expense: Pick<ExpenseEntry, "amount" | "splits">): boolean {
-  return validSplits(expense) !== null;
-}
-
-// What the transaction adds to each category: its parts, or all of it to its own category.
-export function expenseParts(
-  expense: Pick<ExpenseEntry, "amount" | "splits" | "category">,
-): Array<{ category: string; amount: number }> {
-  const parts = validSplits(expense);
-  if (!parts) return [{ category: expense.category.trim(), amount: expense.amount }];
-  return parts.map((part) => ({ category: part.category.trim(), amount: part.amount }));
-}
-
-// How much of the transaction belongs to a category.
-export function partAmountIn(
-  expense: Pick<ExpenseEntry, "amount" | "splits" | "category">,
-  category: string,
-): number {
-  const key = category.trim().toLowerCase();
-  return round(
-    expenseParts(expense)
-      .filter((part) => part.category.toLowerCase() === key)
-      .reduce((sum, part) => sum + part.amount, 0),
-  );
-}
-
-// Left to assign while the parts are being typed (negative = over).
-export function splitRemaining(amount: number, parts: Array<{ amount: number }>): number {
-  return round(
-    amount - parts.reduce((sum, part) => sum + (Number.isFinite(part.amount) ? part.amount : 0), 0),
-  );
-}
-
-// Cleans stored splits: a split that no longer adds up (its amount was edited somewhere that does
-// not know about splits) is dropped, and the transaction falls back to its own category.
-export function normalizeSplits(raw: unknown, amount: number): SplitPart[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const parts = raw
-    .filter((part) => part && typeof part === "object")
-    .map((part, index) => ({
-      ...part,
-      id: typeof part.id === "string" && part.id ? part.id : `part-${index + 1}`,
-      category: typeof part.category === "string" ? part.category.trim() : "",
-      amount: round(Number(part.amount)),
-      ...(typeof part.note === "string" && part.note.trim() ? { note: part.note.trim() } : {}),
-    })) as SplitPart[];
-  return validSplits({ amount, splits: parts }) ? parts : undefined;
 }
 
 // ── Tags ──────────────────────────────────────────────────────────────────────
@@ -162,4 +98,11 @@ export function allTags(
   return [...counts.entries()]
     .map(([tag, count]) => ({ tag, count }))
     .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+}
+
+// A bank row that replaces the user's own row keeps the tags they gave it, plus any the import
+// brings (YNAB flags).
+export function carriedTags(row: { tags?: string[] }, replaced: { tags?: string[] } | undefined): { tags?: string[] } {
+  const tags = Array.from(new Set([...(replaced?.tags ?? []), ...(row.tags ?? [])].map(normalizeTag).filter(Boolean)));
+  return tags.length ? { tags } : {};
 }

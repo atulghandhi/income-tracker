@@ -41,7 +41,7 @@ test("a re-import matches accounts by name instead of duplicating them", () => {
   expect(accounts.find((account) => account.name === "hsbc")).toMatchObject({ id: "acc-hsbc", matchExistingId: "acc-hsbc", balance: 4730 });
 });
 
-test("transactions keep YNAB's categories, accounts, flags and splits", () => {
+test("transactions keep YNAB's categories, accounts and flags, and a split becomes one row per part", () => {
   const { rows, accounts } = parseYnabRegister({ text: register, state: state(), fileName: "Register.csv", createId });
   const id = (name: string) => accounts.find((account) => account.name === name)!.id;
   const byName = (name: string) => rows.find((row) => row.description === name)!;
@@ -51,12 +51,11 @@ test("transactions keep YNAB's categories, accounts, flags and splits", () => {
   expect(byName("Premier Inn")).toMatchObject({ category: "Holidays", tags: ["blue"] });
   expect(byName("Pret A Manger")).toMatchObject({ accountId: id("natwest"), category: "Eating out" });
 
+  // A YNAB split arrives as one transaction per part, each in its own category.
   const amazon = rows.filter((row) => row.description === "Amazon");
-  expect(amazon).toHaveLength(1);
-  expect(amazon[0]).toMatchObject({ amount: -55.5, category: "Groceries" });
-  expect(amazon[0].splits).toEqual([
-    { id: "part-1", category: "Groceries", amount: 20 },
-    { id: "part-2", category: "Household", amount: 35.5 },
+  expect(amazon.map((row) => [row.amount, row.category])).toEqual([
+    [-20, "Groceries"],
+    [-35.5, "Household"],
   ]);
 });
 

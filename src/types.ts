@@ -42,7 +42,8 @@ export type IncomeEntry = {
   tags?: string[];
 };
 
-// One part of a split transaction (docs/ACTUAL_FEATURES_PLAN.md, F8).
+// One part of a split transaction. The web app no longer makes or reads splits; the field stays so
+// sync keeps parity with the iOS app and older builds, which may still carry it.
 export type SplitPart = { id: string; category: string; amount: number; note?: string };
 
 export type ExpenseEntry = {
@@ -76,8 +77,7 @@ export type ExpenseEntry = {
   categorySource?: CategorySource;
   // Ids of entries the user said this one is not a duplicate of. See dedupe.ts.
   keptApart?: string[];
-  // Parts in other categories that add up to `amount`; the row keeps its amount, so a client that
-  // does not know splits still totals the month correctly. See splits.ts.
+  // Not used on the web (splits were taken out); kept so sync never drops it. See SplitPart.
   splits?: SplitPart[];
   tags?: string[];
 };
@@ -513,9 +513,6 @@ export type LedgerState = {
   // its scale (Experian in the UK, FICO in the US) so a change of country never misreads it.
   knownCreditScore?: KnownCreditScore;
   lastSavedAt: string;
-  // The Forecast tool's answers (age, retirement, State Pension…). Absent until the person changes
-  // one; see src/monteCarlo/fromLedger.ts.
-  forecast?: import("./monteCarlo/settings").ForecastSettings;
 };
 
 export type KnownCreditScore = { score: number; scale: "Experian" | "FICO"; updatedAt: string };

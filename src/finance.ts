@@ -1,5 +1,5 @@
-import { entryTags, validSplits } from "./splits";
-import { accountFlowsByMonth, applyAccountFlows, isoToday } from "./accountFlow";
+import { entryTags } from "./tags";
+import { accountFlowsByMonth, applyAccountFlows, countedFlowFor, isoToday } from "./accountFlow";
 import type {
   Account,
   AccountClass,
@@ -531,6 +531,30 @@ export function deriveLiveAccounts({
   const debtsRolled = rollForwardDebtBalances({ accounts, months, currentMonthKey, todayIso: today, autoConfirmPlans });
   const live = accounts.map((account, index) => (account.accountClass === "debt" ? debtsRolled[index] : assetsMoved[index]));
   return tickPromoWindows(live, currentMonthKey);
+}
+
+// Interest terms apply from the day they are set. A debt whose balance was typed months ago and
+// only now gets a rate (or a new one) must not be charged it for the months before, so the debt is
+// re-anchored at its live balance as of today first, exactly as retyping the balance would.
+export function rebaseDebtToToday(
+  state: Pick<LedgerState, "accounts" | "months" | "autoConfirmPlans">,
+  accountId: string,
+  today = new Date(),
+): Account[] {
+  const monthKey = getMonthKey(today);
+  const todayIso = isoToday(today);
+  const account = state.accounts.find((item) => item.id === accountId);
+  if (!account || account.accountClass !== "debt") return state.accounts;
+  if (isValidMonthKey(account.balanceAsOf) && account.balanceAsOf >= monthKey) return state.accounts;
+  const options = { autoConfirmPlans: state.autoConfirmPlans };
+  const live = deriveLiveAccounts({ accounts: state.accounts, months: state.months, currentMonthKey: monthKey, todayIso, ...options }).find((item) => item.id === accountId);
+  if (!live) return state.accounts;
+  const rebased = state.accounts.map((item) =>
+    item.id === accountId ? { ...item, balance: live.balance, balanceAsOf: monthKey, balanceSetOn: todayIso, ledgerOffset: 0 } : item,
+  );
+  // Whatever counts for today is already inside the live figure.
+  const counted = countedFlowFor(accountId, rebased, state.months, todayIso, options);
+  return counted ? rebased.map((item) => (item.id === accountId ? { ...item, ledgerOffset: -counted } : item)) : rebased;
 }
 
 // When a live debt (already rolled forward and promo-ticked) is cleared at its scheduled payment,
@@ -1207,24 +1231,20 @@ function formatRatio(value: number) {
 }
 
 export function buildCsvExport(state: LedgerState): string {
-  // Tags and Split are appended at the end so spreadsheets built on the older columns still work.
-  const rows = [["month", "currency", "type", "date", "name", "category", "amount", "note", "tags", "split"]];
-  const splitText = (expense: ExpenseEntry) =>
-    validSplits(expense)
-      ?.map((part) => `${part.category}: ${part.amount}`)
-      .join("; ") ?? "";
+  // Tags are appended at the end so spreadsheets built on the older columns still work.
+  const rows = [["month", "currency", "type", "date", "name", "category", "amount", "note", "tags"]];
 
   Object.entries(state.months).forEach(([monthKey, month]) => {
     month.incomes.forEach((income) => {
-      rows.push([monthKey, state.currency, "income", income.date ?? "", income.source, income.category ?? "", String(income.amount), "", entryTags(income).join(" "), ""]);
+      rows.push([monthKey, state.currency, "income", income.date ?? "", income.source, income.category ?? "", String(income.amount), "", entryTags(income).join(" ")]);
     });
 
     month.expenses.forEach((expense) => {
-      rows.push([monthKey, state.currency, "expense", expense.date ?? "", expense.name, expense.category, String(expense.amount), "", entryTags(expense).join(" "), splitText(expense)]);
+      rows.push([monthKey, state.currency, "expense", expense.date ?? "", expense.name, expense.category, String(expense.amount), "", entryTags(expense).join(" ")]);
     });
 
     if (month.note) {
-      rows.push([monthKey, state.currency, "note", "", "month note", "", "", month.note, "", ""]);
+      rows.push([monthKey, state.currency, "note", "", "month note", "", "", month.note, ""]);
     }
   });
 
