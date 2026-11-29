@@ -2028,3 +2028,199 @@ body.hasFloatingDone .widgetGrid.isEditing {
   stroke-linejoin: round;
   stroke-linecap: round;
 }
+
+/* ── Rule editor (docs/ACTUAL_FEATURES_PLAN.md, F5) ─────────────────────────────────────────── */
+
+.ruleEditor {
+  width: min(560px, 100%);
+  max-height: calc(100vh - 56px);
+  align-self: center;
+  display: grid;
+  gap: 12px;
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: 0 32px 80px rgba(var(--bg-deep-rgb), 0.45);
+  color: var(--ink);
+  animation: cardIn 220ms ease both;
+}
+
+.ruleEditorHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ruleEditorHeader h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 660;
+  letter-spacing: 0;
+}
+
+.ruleSentence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ruleThen {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.ruleWord {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.ruleConditions {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ruleConditionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ruleChip {
+  height: 34px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: rgba(var(--surface-rgb), 0.76);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ruleChip:focus,
+.ruleChip:focus-within {
+  outline: none;
+  border-color: rgba(var(--mint-rgb), 0.6);
+  box-shadow: 0 0 0 3px rgba(var(--mint-rgb), 0.14);
+}
+
+.ruleInput {
+  flex: 1 1 140px;
+}
+
+.ruleNumber {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 110px;
+}
+
+.ruleNumber i {
+  color: var(--muted);
+  font-style: normal;
+}
+
+.ruleNumber input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.ruleBetween {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ruleAccounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.ruleCondition.invalid .ruleChip,
+.ruleChip.invalid {
+  border-color: rgba(var(--red-rgb), 0.7);
+}
+
+.ruleProblem,
+.ruleHint {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+.ruleProblem {
+  color: var(--red);
+}
+
+.ruleHint {
+  color: var(--muted);
+}
+
+.ruleAdd {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ruleEditorFooter {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.ruleMatchCount {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ruleCancel {
+  background: transparent;
+  color: var(--ink);
+}
+
+.ruleCancel:hover {
+  background: rgba(var(--line-rgb), 0.08);
+}
+
+.ruleNewButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.learnedRulesPanel li.conditionRule .ruleSummary {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+@media (max-width: 680px) {
+  .ruleEditor {
+    padding: 16px;
+  }
+
+  .ruleConditionRow > .ruleChip,
+  .ruleConditionRow > .ruleNumber,
+  .ruleBetween {
+    flex: 1 1 45%;
+  }
+}

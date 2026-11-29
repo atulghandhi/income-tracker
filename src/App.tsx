@@ -106,7 +106,7 @@ import {
   shiftMonth,
 } from "./finance";
 import { INCOME_SORT_OPTIONS, isIncomeSortMode, moveEntry, orderIncomes, type IncomeSortMode } from "./ledgerOrder";
-import { buildRulePattern, canonicalizeMerchant, descriptionMatchesPattern, isTransferDescription, normalizeMerchant, parseBankText, sortImportRows, type CsvImportResult, type CsvImportRow } from "./importer";
+import { buildRulePattern, canonicalizeMerchant, descriptionMatchesPattern, isPlainRule, isTransferDescription, normalizeMerchant, parseBankText, reapplyAccountRules, ruleRowFor, sortImportRows, type CsvImportResult, type CsvImportRow } from "./importer";
 import { buildMerchantMemory } from "./merchantMemory";
 import { extractPdfPages } from "./pdfExtract";
 import { PDF_SUPPORTED_BANKS, PdfImportError, looksLikePdf, parsePdfStatementWithDetection, type PdfPageText } from "./pdfImporter";
@@ -239,6 +239,9 @@ import HealthPanel from "./HealthPanel";
 import { AgeOfMoneyWidget } from "./AgeOfMoneyWidget";
 import { ageOfMoney } from "./ageOfMoney";
 import { CategoryBudgetPopover } from "./CategoryBudgetPopover";
+import { RuleEditor } from "./RuleEditor";
+import { applyRuleToLedger, countRuleMatches, saveConditionRule, type RuleDraft } from "./ruleApply";
+import { describeRuleConditions } from "./ruleConditions";
 import { CrossoverWidget } from "./CrossoverWidget";
 import { DEFAULT_WITHDRAWAL_RATE, crossoverLever, isInvestable, projectCrossover } from "./crossover";
 import { budgetSignals, categoryBudgetStatus, findBudget, monthBudgetStatuses, removeCategoryBudget, renameBudgetCategory, setCategoryBudget, type BudgetEdit } from "./categoryBudgets";
@@ -796,6 +799,8 @@ function App() {
   const [showLanding, setShowLanding] = useState(() => !DEV_SAMPLE_COUNTRY && !viewFromPath(window.location.pathname) && !localStorage.getItem("hasSeenLanding"));
   // A brand-new ledger starts on the country the browser suggests; anything stored replaces it.
   const [budgetEditor, setBudgetEditor] = useState<{ category: string; x: number; y: number } | null>(null);
+  // The rule editor (F5): an existing rule's id, or a new rule with an optional starting name.
+  const [ruleEditor, setRuleEditor] = useState<{ ruleId?: string; initialName?: string; initialCategory?: string } | null>(null);
   const [ledger, setLedger] = useState<LedgerState>(() => createInitialState(initialCountry(window.location.pathname, detectCountryFromBrowser())));
   // Which homepage a first-time visitor sees: "/us/" or a US visitor on "/" gets the US copy.
   const [landingRegion] = useState(() => chooseLandingRegion(window.location.pathname));
@@ -1305,9 +1310,12 @@ function App() {
       for (const expense of month.expenses) canonicals.push(canonicalizeMerchant(expense.imported?.originalDescription || expense.name));
     }
     return rules
-      .map((rule) => ({ rule, matches: canonicals.filter((canonical) => descriptionMatchesPattern(canonical, rule.pattern)).length }))
+      .map((rule) => ({
+        rule,
+        matches: isPlainRule(rule) ? canonicals.filter((canonical) => descriptionMatchesPattern(canonical, rule.pattern)).length : countRuleMatches(ledger, rule),
+      }))
       .sort((a, b) => b.matches - a.matches || a.rule.pattern.localeCompare(b.rule.pattern));
-  }, [ledger.categoryRules, ledger.months]);
+  }, [ledger.categoryRules, ledger.months, ledger.accounts]);
 
   // Getting-started checklist: derived from real data, so items tick themselves
   // off as the user (or the setup wizard) fills things in.
@@ -3303,6 +3311,7 @@ function App() {
   // Transfers between the user's own accounts: linked to the other account where one is known,
   // and checked against the ledger for the same transfer from the other statement.
   function linkReviewTransfers(rows: CsvImportRow[], importAccountId: string | undefined): CsvImportRow[] {
+    rows = reapplyAccountRules(rows, ledger.categoryRules, importAccountId);
     return linkTransferRows(rows, { accounts: ledger.accounts, importAccountId, rules: ledger.categoryRules, months: ledger.months });
   }
 
@@ -3515,6 +3524,26 @@ function App() {
       categoryRules: current.categoryRules.filter((rule) => rule.id !== id),
     }));
     setToast("Transfer rule removed");
+  }
+
+  function saveRuleFromEditor(draft: RuleDraft, applyToPast: boolean) {
+    const editingId = ruleEditor?.ruleId;
+    const timestamp = new Date().toISOString();
+    const preview = saveConditionRule(ledger.categoryRules, draft, timestamp, editingId);
+    const swept = applyToPast ? applyRuleToLedger({ ...ledger, categoryRules: preview.rules }, preview.rule) : { applied: 0 };
+    offerUndo();
+    updateLedger((current) => {
+      const saved = saveConditionRule(current.categoryRules, draft, timestamp, editingId ?? preview.rule.id);
+      const next = { ...current, categoryRules: saved.rules };
+      return applyToPast ? applyRuleToLedger(next, saved.rule).state : next;
+    });
+    setRuleEditor(null);
+    setToast(
+      swept.applied
+        ? `Rule saved · ${swept.applied} earlier transaction${swept.applied === 1 ? "" : "s"} sorted`
+        : "Rule saved · it will sort future imports",
+    );
+    track("rule_saved", { created: !editingId, conditions: draft.conditions.length, applied: swept.applied });
   }
 
   function removeCategoryRule(id: string) {
@@ -6070,24 +6099,52 @@ function App() {
 
               <div className="settingsRow">
               <article className="settingsPanel learnedRulesPanel">
-                <PanelTitle title="Learned category rules" icon={<GraduationCap size={17} />} />
+                <PanelTitle
+                  title="Category rules"
+                  icon={<GraduationCap size={17} />}
+                  action={
+                    <button className="linkButton ruleNewButton" type="button" onClick={() => setRuleEditor({})}>
+                      <Plus size={14} /> New rule
+                    </button>
+                  }
+                />
                 <p className="panelSubcopy">
-                  Created automatically when you correct an imported transaction — future imports matching the pattern get the
-                  category instantly. Delete any rule that misfires; the next correction re-learns it.
+                  Learned when you correct an imported transaction, or made here with conditions like “amount is over £50”. Rules
+                  with conditions are checked first. Delete any rule that misfires; the next correction re-learns it.
                 </p>
                 {learnedRules.length ? (
                   <ShowMoreList
                     items={learnedRules}
                     renderItem={({ rule, matches }) => (
-                      <li key={rule.id}>
-                        <code>{rule.pattern}</code>
+                      <li key={rule.id} className={isPlainRule(rule) ? undefined : "conditionRule"}>
+                        {isPlainRule(rule) ? (
+                          <code>{rule.pattern}</code>
+                        ) : (
+                          <span className="ruleSummary">
+                            {describeRuleConditions(rule, {
+                              formatAmount: (value) => moneyFormatter.format(value),
+                              accountName: (id) => accountNameById.get(id) ?? "a removed account",
+                            })}
+                          </span>
+                        )}
                         <span className="learnedRuleTarget">
                           → {rule.category}
                           {rule.kind === "debt-payment" ? " (debt payment)" : rule.kind === "income" ? " (income)" : ""}
+                          {rule.rename ? `, named “${rule.rename}”` : ""}
                         </span>
                         <em className="learnedRuleMatches">
                           {matches} match{matches === 1 ? "" : "es"}
                         </em>
+                        {rule.kind !== "debt-payment" && (
+                          <button
+                            className="iconButton"
+                            type="button"
+                            aria-label={`Edit rule ${rule.pattern || rule.category}`}
+                            onClick={() => setRuleEditor({ ruleId: rule.id })}
+                          >
+                            <PenLine size={15} />
+                          </button>
+                        )}
                         <button
                           className="iconButton"
                           type="button"
@@ -6100,7 +6157,9 @@ function App() {
                     )}
                   />
                 ) : (
-                  <p className="transferRuleEmpty">No learned rules yet — correct a category on an imported transaction to create one.</p>
+                  <p className="transferRuleEmpty">
+                    No rules yet. Correct a category on an imported transaction, or make one with New rule.
+                  </p>
                 )}
               </article>
               <article className="settingsPanel learnedRulesPanel">
@@ -6368,7 +6427,11 @@ function App() {
                       accountId,
                       // A transfer to the account now being imported is not a transfer to itself.
                       rows: linkReviewTransfers(
-                        current.rows.map((row) => (row.kind === "transfer" && row.transferAccountId === accountId ? { ...row, transferAccountId: undefined, include: false } : row)),
+                        reapplyAccountRules(
+                          current.rows.map((row) => (row.kind === "transfer" && row.transferAccountId === accountId ? { ...row, transferAccountId: undefined, include: false } : row)),
+                          ledger.categoryRules,
+                          accountId,
+                        ),
                         accountId,
                       ),
                     }
@@ -6387,6 +6450,29 @@ function App() {
             onKeepApart={keepImportRowApart}
             onBulkCategory={applyImportCategoryToIncluded}
             onConfirm={confirmCsvImport}
+          />
+        )}
+
+        {ruleEditor && (
+          <RuleEditor
+            rule={ruleEditor.ruleId ? ledger.categoryRules.find((rule) => rule.id === ruleEditor.ruleId) : undefined}
+            initialName={ruleEditor.initialName}
+            initialCategory={ruleEditor.initialCategory}
+            expenseCategories={importCategoryOptions.filter((name) => !["Income", "Transfers", "Unsorted"].includes(name))}
+            incomeCategories={Array.from(new Set(["Income", "Salary", ...Object.values(ledger.months).flatMap((month) => month.incomes.map((income) => income.category ?? "").filter(Boolean))]))}
+            accounts={ledger.accounts}
+            symbol={currencySymbol}
+            countMatches={(draft) => countRuleMatches(ledger, saveConditionRule([], draft, "", "preview").rule)}
+            onSave={saveRuleFromEditor}
+            onDelete={
+              ruleEditor.ruleId
+                ? () => {
+                    removeCategoryRule(ruleEditor.ruleId!);
+                    setRuleEditor(null);
+                  }
+                : undefined
+            }
+            onClose={() => setRuleEditor(null)}
           />
         )}
 
@@ -9215,7 +9301,9 @@ function learnCategoryRule(
   if (!pattern) return { state, retroactivelyApplied: 0 };
 
   const timestamp = new Date().toISOString();
-  const rules = new Map(state.categoryRules.map((rule) => [rule.pattern, rule]));
+  // Rules with conditions are the person's own work: learning never replaces them.
+  const conditionRules = state.categoryRules.filter((rule) => !isPlainRule(rule));
+  const rules = new Map(state.categoryRules.filter(isPlainRule).map((rule) => [rule.pattern, rule]));
   const existing = rules.get(pattern);
   rules.set(pattern, {
     id: existing?.id ?? createId("rule"),
@@ -9253,14 +9341,15 @@ function learnCategoryRule(
   );
 
   return {
-    state: { ...state, categoryRules: Array.from(rules.values()).slice(-120), months },
+    state: { ...state, categoryRules: [...conditionRules, ...Array.from(rules.values()).slice(-120)], months },
     retroactivelyApplied,
   };
 }
 
 // Add or refresh a "transfer between my accounts" rule keyed by its merchant pattern.
 function upsertTransferRule(rules: CategoryRule[], pattern: string, timestamp: string): CategoryRule[] {
-  const map = new Map(rules.map((rule) => [rule.pattern, rule]));
+  const conditionRules = rules.filter((rule) => !isPlainRule(rule));
+  const map = new Map(rules.filter(isPlainRule).map((rule) => [rule.pattern, rule]));
   const existing = map.get(pattern);
   map.set(pattern, {
     id: existing?.id ?? createId("rule"),
@@ -9270,7 +9359,7 @@ function upsertTransferRule(rules: CategoryRule[], pattern: string, timestamp: s
     createdAt: existing?.createdAt ?? timestamp,
     updatedAt: timestamp,
   });
-  return Array.from(map.values());
+  return [...conditionRules, ...Array.from(map.values())];
 }
 
 // Remove every ledger entry whose description matches a saved transfer rule. Returns the
@@ -9327,9 +9416,13 @@ function sweepTransferEntries(
 }
 
 function mergeCategoryRules(existingRules: CategoryRule[], importedRows: CsvImportRow[], timestamp: string): CategoryRule[] {
-  const rules = new Map(existingRules.map((rule) => [rule.pattern, rule]));
+  const conditionRules = existingRules.filter((rule) => !isPlainRule(rule));
+  const rules = new Map(existingRules.filter(isPlainRule).map((rule) => [rule.pattern, rule]));
 
   importedRows.forEach((row) => {
+    // A row a rule with conditions decided teaches nothing: "Amazon over £500 is Household" must
+    // not become "Amazon is Household". Changing its category makes it the person's (source user).
+    if (row.ruleId && row.categorySource !== "user") return;
     const pattern = buildRulePattern(row.description);
     const category = row.category.trim();
     if (!pattern || !category || category === "Unsorted") return;
@@ -9349,7 +9442,7 @@ function mergeCategoryRules(existingRules: CategoryRule[], importedRows: CsvImpo
     });
   });
 
-  return Array.from(rules.values()).slice(-120);
+  return [...conditionRules, ...Array.from(rules.values()).slice(-120)];
 }
 
 function removeImportBatchFromState(state: LedgerState, batchId: string): LedgerState {

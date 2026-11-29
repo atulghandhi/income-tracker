@@ -6,6 +6,7 @@
 // Android apps) may add fields; an older web build that dropped them and saved
 // would erase them for everyone.
 
+import { normalizeConditions } from "./ruleConditions";
 import { normalizeCategoryBudgets } from "./categoryBudgets";
 import { syncLinkedGoals, linkSavingsTransfers } from "./accountLinks";
 import { assignMissingAccounts, distinctAccountColors, isoToday } from "./accountFlow";
@@ -390,14 +391,19 @@ function normalizeCategoryRules(rules: CategoryRule[] | undefined): CategoryRule
   if (!Array.isArray(rules)) return [];
 
   return rules
-    .filter((rule) => rule.pattern?.trim() && rule.category?.trim())
-    .map((rule) =>
+    .map((rule) => ({ rule, conditions: normalizeConditions(rule?.conditions) }))
+    .filter(({ rule, conditions }) => (rule?.pattern?.trim() || conditions) && rule.category?.trim())
+    .map(({ rule, conditions }) =>
       keepExtras(rule, {
         id: rule.id || createId("rule"),
-        pattern: rule.pattern.trim().toLowerCase(),
+        pattern: (rule.pattern ?? "").trim().toLowerCase(),
         category: rule.category.trim(),
         kind: rule.kind ?? "expense",
         debtAccountId: typeof rule.debtAccountId === "string" ? rule.debtAccountId : undefined,
+        // Richer rules (F5): broken conditions are dropped; a rule left with none is a plain one.
+        conditions,
+        match: conditions && rule.match === "any" ? ("any" as const) : undefined,
+        rename: conditions && typeof rule.rename === "string" && rule.rename.trim() ? rule.rename.trim() : undefined,
         createdAt: rule.createdAt ?? new Date().toISOString(),
         updatedAt: rule.updatedAt ?? new Date().toISOString(),
       }),

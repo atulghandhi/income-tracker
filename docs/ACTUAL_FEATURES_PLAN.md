@@ -1,7 +1,7 @@
 # Features from Actual Budget: master plan
 
 Branch: `claude/actual-features`, built on `claude/planned-vs-actual-money`.
-Status: **in progress** (steps 1–4 of §8 built) · Written 2026-11-28.
+Status: **in progress** (steps 1–5 of §8 built) · Written 2026-11-28.
 
 Actual Budget (github.com/actualbudget/actual, MIT, "Copyright James Long") has several features The
 Income Tracker lacks. This plan says which ones we take, how each fits the app as it is today, how
@@ -155,6 +155,13 @@ _Who it is for:_ people whose bank text is messy ("CARD PAYMENT TO TESCO STORES 
 - **Tests.** `tests/ruleConditions.spec.ts`: every operator, all/any, precedence over plain rules,
   user category untouched, invalid regex rejected, `pattern` kept in sync for old clients, sync merge
   keeps edits on both sides.
+- **As built.** `src/ruleConditions.ts` (operators, order, validation, sentences), `src/ruleApply.ts`
+  (save, count, sweep earlier entries nobody sorted by hand) and `src/RuleEditor.tsx`. Two changes
+  from the spec: there is no `accountId` action, because an import's account is chosen for the whole
+  statement in the review (account _conditions_ are applied when it is chosen, by
+  `reapplyAccountRules`); and the import review has no "Always do this" button on this branch, so
+  the editor opens from Settings → Category rules (New rule, or the pencil on any rule). Import
+  learning never replaces a rule with conditions, and a row such a rule decided teaches nothing.
 
 ### F6. Monte Carlo forecast (new tool)
 

@@ -32,7 +32,7 @@ export function transferAccountChoices(accounts: Account[], importAccountId: str
 function ruleFor(description: string, rules: CategoryRule[]): CategoryRule | undefined {
   const normalized = normalizeMerchant(description);
   if (!normalized) return undefined;
-  return rules.find((rule) => rule.kind === "transfer" && rule.transferAccountId && descriptionMatchesPattern(normalized, rule.pattern));
+  return rules.find((rule) => rule.kind === "transfer" && !rule.conditions?.length && rule.transferAccountId && descriptionMatchesPattern(normalized, rule.pattern));
 }
 
 // The other account a transfer row is most likely about: the one a saved rule remembers, else the

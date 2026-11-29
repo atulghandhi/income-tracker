@@ -154,8 +154,36 @@ export type CategoryRule = {
   debtAccountId?: string;
   // For transfer rules: the other account of the user's this payee moves money to or from.
   transferAccountId?: string;
+  // Richer rules (docs/ACTUAL_FEATURES_PLAN.md, F5). A rule with conditions matches on them
+  // instead of `pattern`; `pattern` is kept equal to its first name condition so clients that do
+  // not know conditions still apply a sensible version. Absent means a plain pattern rule.
+  conditions?: RuleCondition[];
+  // "all" (the default) or "any" of the conditions.
+  match?: "all" | "any";
+  // Also give matching transactions this name.
+  rename?: string;
   createdAt: string;
   updatedAt: string;
+};
+
+export type RuleConditionField = "name" | "amount" | "account" | "day";
+export type RuleConditionOp =
+  | "contains"
+  | "is"
+  | "startsWith"
+  | "endsWith"
+  | "oneOf"
+  | "matches"
+  | "gt"
+  | "lt"
+  | "between"
+  | "isApprox";
+// `value` is text for name ops, a number for amount and day ops, [min, max] for between and a
+// list for oneOf. Amounts are compared as positive sizes, whichever way the money went.
+export type RuleCondition = {
+  field: RuleConditionField;
+  op: RuleConditionOp;
+  value: string | number | Array<string | number>;
 };
 
 // Saved when the user renames every transaction called `from` to `to`. Future
