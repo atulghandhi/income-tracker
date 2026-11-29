@@ -26,7 +26,7 @@ test.describe("Starter dashboard and widget suggestions", () => {
 
   test("suggestions follow what the ledger holds, with the reason", () => {
     const recs = recommendWidgets({ ...empty, debtCount: 2, recurringCount: 1, goalCount: 1, monthsWithData: 2 });
-    expect(recs.map((rec) => rec.id)).toEqual(["debt-overview", "payoff", "subscriptions", "goals", "month-compare", "chart"]);
+    expect(recs.map((rec) => rec.id)).toEqual(["debt-overview", "payoff", "subscriptions", "goals", "month-compare", "chart", "age-of-money"]);
     expect(recs[0].reason).toBe("You've added 2 debts");
     expect(recs.find((rec) => rec.id === "subscriptions")?.reason).toBe("1 recurring payment found");
   });
