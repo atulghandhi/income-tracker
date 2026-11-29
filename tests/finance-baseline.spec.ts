@@ -287,10 +287,10 @@ test.describe("state and exports", () => {
     state.months = { "2026-03": month };
     const csv = buildCsvExport(state);
     const lines = csv.split("\n");
-    // Tags and Split (F8) are appended after the original columns, which keep their places.
-    expect(lines[0]).toBe("month,currency,type,date,name,category,amount,note,tags,split");
-    expect(lines).toContain("2026-03,GBP,income,,Salary,,3000,,,");
-    expect(lines).toContain("2026-03,GBP,expense,,Rent,Home,1200,,,");
+    // Tags (F8) are appended after the original columns, which keep their places.
+    expect(lines[0]).toBe("month,currency,type,date,name,category,amount,note,tags");
+    expect(lines).toContain("2026-03,GBP,income,,Salary,,3000,,");
+    expect(lines).toContain("2026-03,GBP,expense,,Rent,Home,1200,,");
     expect(lines).toHaveLength(6);
   });
 

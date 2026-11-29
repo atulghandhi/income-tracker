@@ -207,7 +207,8 @@ test.describe("editing budgets", () => {
       NOW,
     );
     expect(list[0].amount).toBe(500);
-    expect(list[0].overrides).toBeUndefined();
+    // December's one-off override is gone; November keeps the £400 it had (history is kept).
+    expect(list[0].overrides).toEqual({ "2026-11": 400 });
   });
 
   test("a standing change made in an earlier month covers that month", () => {

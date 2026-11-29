@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
 
 const file = (name: string) => ({ name, mimeType: "text/csv", buffer: readFileSync(`tests/fixtures/ynab/${name}`) });
 
-test("plan budgets, then register accounts, transactions, a split and a card payment", async ({ page }) => {
+test("plan budgets, then register accounts, transactions, a split (one row per part) and a card payment", async ({ page }) => {
   await page.getByLabel("Import a bank statement file").setInputFiles(file("Plan.csv"));
   const planDialog = page.getByRole("dialog", { name: "Your YNAB plan" });
   await expect(planDialog).toContainText("4 categories in 3 groups");
@@ -50,7 +50,10 @@ test("plan budgets, then register accounts, transactions, a split and a card pay
   }
   await expect(page.locator('.expenseGroup input.categoryNameInput[value="Groceries"]')).toBeVisible();
   await expect(page.locator('.expenseGroup input.categoryNameInput[value="Household"]')).toBeVisible();
-  await expect(page.locator(".splitIncoming", { hasText: "Amazon" })).toBeVisible();
+  // The Amazon split in YNAB arrives as one row in each of its categories.
+  for (const category of ["Groceries", "Household"]) {
+    await expect(page.locator(".expenseGroup").filter({ has: page.locator(`input.categoryNameInput[value="${category}"]`) }).locator('[data-expense-name="Amazon"]')).toHaveCount(1);
+  }
   // The Groceries budget from the plan is on its folder.
   await expect(page.locator(".expenseGroup").filter({ has: page.locator('input.categoryNameInput[value="Groceries"]') }).getByRole("meter")).toBeVisible();
 });
