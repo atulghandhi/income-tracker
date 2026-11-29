@@ -2593,3 +2593,176 @@ body.hasFloatingDone .widgetGrid.isEditing {
     gap: 4px;
   }
 }
+
+/* ── Splits and tags (docs/ACTUAL_FEATURES_PLAN.md, F8) ─────────────────────────────────────── */
+
+.splitEditor {
+  width: min(320px, calc(100vw - 24px));
+}
+
+.splitParts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.splitParts li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.splitCategory {
+  height: 38px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.splitCategory:focus {
+  outline: none;
+  border-color: rgba(var(--mint-rgb), 0.6);
+  box-shadow: 0 0 0 3px rgba(var(--mint-rgb), 0.14);
+}
+
+.splitAmount input {
+  font-size: 14px;
+}
+
+.splitFooterRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.splitLeft {
+  color: var(--amber);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.splitLeft.done {
+  color: var(--mint);
+}
+
+.splitLeft.over {
+  color: var(--red);
+}
+
+.splitBadge {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.splitIncoming {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 12px 4px 40px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.splitIncoming:hover {
+  background: rgba(var(--line-rgb), 0.06);
+}
+
+.splitIncoming span {
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.splitIncoming em {
+  flex: 1;
+  font-style: normal;
+}
+
+.splitIncoming b {
+  color: var(--ink);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.tagChip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(var(--mint-rgb), 0.12);
+  color: var(--mint);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.tagSummary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid rgba(var(--mint-rgb), 0.3);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.tagSummary > svg {
+  flex-shrink: 0;
+  color: var(--mint);
+}
+
+.tagSummary span {
+  flex: 1;
+  line-height: 1.45;
+}
+
+.tagSummary strong,
+.tagSummary b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 680px) {
+  .splitIncoming {
+    padding-left: 16px;
+  }
+
+  .splitIncoming em {
+    display: none;
+  }
+}
+
+@media (min-width: 681px) {
+  /* Lines up with the amount column of the rows above (the row actions sit to its right). */
+  .splitIncoming b {
+    margin-right: 110px;
+  }
+}
+
+/* The tag suggestions list needs no dropdown arrow in the search box. */
+.searchShell input::-webkit-calendar-picker-indicator {
+  display: none !important;
+}

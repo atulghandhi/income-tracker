@@ -1,3 +1,4 @@
+import { expenseParts, partAmountIn } from "./splits";
 import { createId, shiftMonth } from "./finance";
 import type { CategoryBudget, ExpenseEntry, LedgerState, MonthBudget } from "./types";
 
@@ -54,7 +55,8 @@ export function budgetLimitForMonth(budget: CategoryBudget, monthKey: string): n
 function categoryRows(month: MonthBudget | undefined, category: string): ExpenseEntry[] {
   if (!month) return [];
   const key = budgetKey(category);
-  return month.expenses.filter((expense) => budgetKey(expense.category) === key);
+  // A split counts towards every category it has a part in (F8).
+  return month.expenses.filter((expense) => expenseParts(expense).some((part) => budgetKey(part.category) === key));
 }
 
 export function categoryUsage(
@@ -64,8 +66,9 @@ export function categoryUsage(
   let spent = 0;
   let planned = 0;
   for (const expense of categoryRows(month, category)) {
-    if (expense.planned) planned += expense.amount;
-    else spent += expense.amount;
+    const amount = partAmountIn(expense, category);
+    if (expense.planned) planned += amount;
+    else spent += amount;
   }
   return { spent: round(spent), planned: round(planned) };
 }

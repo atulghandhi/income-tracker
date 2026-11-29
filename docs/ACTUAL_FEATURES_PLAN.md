@@ -1,7 +1,7 @@
 # Features from Actual Budget: master plan
 
 Branch: `claude/actual-features`, built on `claude/planned-vs-actual-money`.
-Status: **in progress** (steps 1–7 of §8 built) · Written 2026-11-28.
+Status: **in progress** (steps 1–8 of §8 built) · Written 2026-11-28.
 
 Actual Budget (github.com/actualbudget/actual, MIT, "Copyright James Long") has several features The
 Income Tracker lacks. This plan says which ones we take, how each fits the app as it is today, how
@@ -222,6 +222,14 @@ categories and months.
   name; the ledger search understands `#holiday`; a tag filter shows totals across months.
 - **Tests.** Split sums enforced, category totals use splits, budgets use splits, sync merge, CSV
   export columns appended at the end, tags parsed from names, search by tag.
+- **As built.** `src/splits.ts` and `src/SplitEditor.tsx`. A split row stays in its folder (moving
+  to its first part's if its own category is not a part) and every category total counts parts:
+  `buildExpenseGroups` gives each folder its share and lists parts from rows elsewhere as
+  "part of a split in …" lines, so ledger folders, budgets, the Dashboard and Money flow agree.
+  The editor opens from the top of the row menu (right-click) or the row's split badge. Changing a
+  split row's amount undoes the split. Tags come from "#words" in a name and from `tags` (set by
+  imports); chips show only tags not already in the name. The ledger search takes "#tag" and shows
+  its total across months.
 
 ## 4. Onboarding
 

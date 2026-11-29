@@ -1,3 +1,4 @@
+import { partAmountIn } from "./splits";
 import { isoToday } from "./accountFlow";
 import {
   buildFinancialSignals,
@@ -214,7 +215,11 @@ export function buildFlowModel(month: MonthBudget, projection: Projection): Flow
       label: group.category || group.items[0]?.name || "Outflow",
       value: group.total,
       color: group.color,
-      items: group.items.map((expense: ExpenseEntry) => ({ id: expense.id, label: expense.name, value: expense.amount, date: expense.date, recurring: isRecurring(expense) })),
+      // A split row counts only its part in this category; parts from rows elsewhere join it (F8).
+      items: [
+        ...group.items.map((expense: ExpenseEntry) => ({ id: expense.id, label: expense.name, value: group.category ? partAmountIn(expense, group.category) : expense.amount, date: expense.date, recurring: isRecurring(expense) })),
+        ...(group.incoming ?? []).map(({ entry, amount }) => ({ id: `${entry.id}-${group.category}`, label: entry.name, value: amount, date: entry.date, recurring: isRecurring(entry) })),
+      ],
     }))
     .sort((a, b) => b.value - a.value);
   if (targets.length > 9) {

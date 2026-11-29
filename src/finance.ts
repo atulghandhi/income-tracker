@@ -1,3 +1,4 @@
+import { entryTags, validSplits } from "./splits";
 import { accountFlowsByMonth, applyAccountFlows, isoToday } from "./accountFlow";
 import type {
   Account,
@@ -1206,19 +1207,24 @@ function formatRatio(value: number) {
 }
 
 export function buildCsvExport(state: LedgerState): string {
-  const rows = [["month", "currency", "type", "date", "name", "category", "amount", "note"]];
+  // Tags and Split are appended at the end so spreadsheets built on the older columns still work.
+  const rows = [["month", "currency", "type", "date", "name", "category", "amount", "note", "tags", "split"]];
+  const splitText = (expense: ExpenseEntry) =>
+    validSplits(expense)
+      ?.map((part) => `${part.category}: ${part.amount}`)
+      .join("; ") ?? "";
 
   Object.entries(state.months).forEach(([monthKey, month]) => {
     month.incomes.forEach((income) => {
-      rows.push([monthKey, state.currency, "income", income.date ?? "", income.source, income.category ?? "", String(income.amount), ""]);
+      rows.push([monthKey, state.currency, "income", income.date ?? "", income.source, income.category ?? "", String(income.amount), "", entryTags(income).join(" "), ""]);
     });
 
     month.expenses.forEach((expense) => {
-      rows.push([monthKey, state.currency, "expense", expense.date ?? "", expense.name, expense.category, String(expense.amount), ""]);
+      rows.push([monthKey, state.currency, "expense", expense.date ?? "", expense.name, expense.category, String(expense.amount), "", entryTags(expense).join(" "), splitText(expense)]);
     });
 
     if (month.note) {
-      rows.push([monthKey, state.currency, "note", "", "month note", "", "", month.note]);
+      rows.push([monthKey, state.currency, "note", "", "month note", "", "", month.note, "", ""]);
     }
   });
 

@@ -37,8 +37,9 @@ const KIND_FIELD = "__kind";
 
 const TRANSACTION_GROUPS = [
   ["date", MONTH_FIELD],
-  // Editing a scheduled payment's amount confirms it as the real payment.
-  ["amount", "scheduledPayment"],
+  // Editing a scheduled payment's amount confirms it as the real payment. A split's parts add up
+  // to its amount, so the two always come from the same device.
+  ["amount", "scheduledPayment", "splits"],
 ];
 
 const ACCOUNT_GROUPS = [

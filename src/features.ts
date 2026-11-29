@@ -80,6 +80,17 @@ export const FEATURES: Feature[] = [
     },
   },
   {
+    id: "splits",
+    since: FEATURES_RELEASE,
+    appliesTo: (context) => monthsWithSpending(context) > 0,
+    whatsNew: {
+      title: "Splits and tags",
+      text: "Right-click a transaction to split it across categories. Add #holiday to a name and search for it.",
+      view: "ledger",
+      target: ".panel.expense",
+    },
+  },
+  {
     id: "camt",
     since: FEATURES_RELEASE,
     appliesTo: (context) => context.state.country === "IE" || context.state.currency === "EUR",

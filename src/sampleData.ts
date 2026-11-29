@@ -1,5 +1,6 @@
 import { colors, createId, createInitialState, getMonthKey, shiftMonth } from "./finance";
 import { regionOf } from "./region";
+import { expenseParts } from "./splits";
 import type { Account, CategoryBudget, CountryCode, ExpenseEntry, IncomeEntry, LedgerState, MonthBudget, SavingsGoal } from "./types";
 
 // Sample ledgers for trying the app out: one for the UK experience and one for the US, each with a
@@ -199,6 +200,8 @@ export function buildSampleLedger(country: CountryCode, today = new Date()): Led
     months[key] = buildMonth(spec, key, offset, offset === 0, today.getDate());
   }
 
+  addSampleSplitAndTag(months, region === "US" ? "Costco" : "Tesco", region === "US" ? "Dining out" : "Eating out");
+
   const accounts: Account[] = spec.accounts.map((account, index) => ({
     id: createId("account"),
     rate: 0,
@@ -254,11 +257,30 @@ export function buildSampleLedger(country: CountryCode, today = new Date()): Led
   };
 }
 
+// One split (a supermarket shop that was part food, part health) and a #holiday tag on two meals
+// out, so the sample shows both working (docs/ACTUAL_FEATURES_PLAN.md §4).
+function addSampleSplitAndTag(months: Record<string, MonthBudget>, shop: string, meal: string) {
+  const keys = Object.keys(months).sort();
+  const shopRow = keys.flatMap((key) => months[key].expenses).find((expense) => expense.name === shop);
+  if (shopRow && shopRow.amount > 30) {
+    const health = Math.round(shopRow.amount * 0.25 * 100) / 100;
+    shopRow.splits = [
+      { id: "part-1", category: shopRow.category || "Food", amount: Math.round((shopRow.amount - health) * 100) / 100 },
+      { id: "part-2", category: "Health", amount: health },
+    ];
+    if (!shopRow.category) shopRow.category = "Food";
+  }
+  for (const key of keys.slice(0, 2)) {
+    const mealRow = months[key].expenses.find((expense) => expense.name === meal);
+    if (mealRow) mealRow.tags = ["holiday"];
+  }
+}
+
 function sampleBudgets(month: MonthBudget, monthKey: string, timestamp: string): CategoryBudget[] {
   const totals = new Map<string, number>();
-  for (const expense of month.expenses) {
-    if (!expense.category || ["Unsorted", "Debt payments", "Housing", "Home", "Bills", "Utilities"].includes(expense.category)) continue;
-    totals.set(expense.category, (totals.get(expense.category) ?? 0) + expense.amount);
+  for (const part of month.expenses.flatMap(expenseParts)) {
+    if (!part.category || ["Unsorted", "Debt payments", "Housing", "Home", "Bills", "Utilities"].includes(part.category)) continue;
+    totals.set(part.category, (totals.get(part.category) ?? 0) + part.amount);
   }
   const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2);
   const roomy = (spent: number) => Math.ceil((spent * 1.6) / 50) * 50;

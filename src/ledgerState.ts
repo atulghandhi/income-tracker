@@ -7,6 +7,7 @@
 // would erase them for everyone.
 
 import { normalizeConditions } from "./ruleConditions";
+import { normalizeSplits, normalizeTags } from "./splits";
 import { normalizeForecastSettings } from "./monteCarlo/settings";
 import { normalizeCategoryBudgets } from "./categoryBudgets";
 import { syncLinkedGoals, linkSavingsTransfers } from "./accountLinks";
@@ -219,6 +220,7 @@ function normalizeMonths(months: LedgerState["months"] | undefined, fallback: Le
               color: income.color || colors[index % colors.length],
               // Migration: untagged manual entries become recurring, imported rows become one-off.
               recurring: typeof income.recurring === "boolean" ? income.recurring : !income.imported,
+              tags: normalizeTags(income.tags),
             }))
           : [],
         expenses: Array.isArray(month?.expenses)
@@ -231,6 +233,9 @@ function normalizeMonths(months: LedgerState["months"] | undefined, fallback: Le
               color: expense.color || colors[(index + 2) % colors.length],
               // Migration: untagged manual entries become recurring, imported rows become one-off.
               recurring: typeof expense.recurring === "boolean" ? expense.recurring : !expense.imported,
+              // F8: splits that no longer add up are dropped; tags deduped and lowercased.
+              splits: normalizeSplits(expense.splits, finiteNumber(expense.amount, 0)),
+              tags: normalizeTags(expense.tags),
             }))
           : [],
         note: month?.note ?? "",

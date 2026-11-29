@@ -1,10 +1,21 @@
+import { validSplits } from "./splits";
 import { calculateProjection, colors } from "./finance";
 import type { ExpenseEntry, IncomeEntry, LedgerState, MonthBudget, Projection } from "./types";
 
 // Pure grouping helpers shared by the ledger, the dashboard and the insights
 // widgets. They used to live in App.tsx; nothing here touches the DOM.
 
-export type ExpenseGroup = { id: string; category: string; color: string; total: number; items: ExpenseEntry[] };
+export type ExpenseGroup = {
+  id: string;
+  category: string;
+  color: string;
+  // What the category spent: its rows, counting only their parts in this category when split,
+  // plus parts of split rows that live in other folders.
+  total: number;
+  items: ExpenseEntry[];
+  // Parts of split rows in other folders that belong here (F8).
+  incoming?: Array<{ entry: ExpenseEntry; amount: number; from: string }>;
+};
 
 // Income grouped the same way, but in the order the income column is already showing (the
 // person's own order, largest first, or names together): a group sits where its first row
@@ -84,8 +95,29 @@ export function buildExpenseGroups(expenses: ExpenseEntry[]): ExpenseGroup[] {
   const groups = new Map<string, WorkingGroup>();
   const ungrouped: WorkingGroup[] = [];
 
+  const ensure = (category: string, color: string, index: number): WorkingGroup => {
+    const existing = groups.get(category);
+    if (existing) return existing;
+    const group: WorkingGroup = { id: `category-${category}`, category, color, total: 0, items: [], order: index };
+    groups.set(category, group);
+    return group;
+  };
+
   expenses.forEach((expense, index) => {
     const category = expense.category.trim();
+    const parts = validSplits(expense);
+    if (parts && category) {
+      // A split row sits in its own folder; each part counts where it belongs.
+      const home = ensure(category, expense.color || categoryColor(category, index), index);
+      home.items.push(expense);
+      for (const part of parts) {
+        const target = part.category.trim();
+        const group = target.toLowerCase() === category.toLowerCase() ? home : ensure(target, categoryColor(target, index), index);
+        group.total += part.amount;
+        if (group !== home) (group.incoming ??= []).push({ entry: expense, amount: part.amount, from: category });
+      }
+      return;
+    }
     if (!category) {
       ungrouped.push({
         id: `expense-${expense.id}`,
@@ -117,6 +149,7 @@ export function buildExpenseGroups(expenses: ExpenseEntry[]): ExpenseGroup[] {
   const categoryGroups = Array.from(groups.values())
     .map((group) => ({
       ...group,
+      total: Math.round(group.total * 100) / 100,
       items: [...group.items].sort((a, b) => b.amount - a.amount || (positions.get(a.id) ?? 0) - (positions.get(b.id) ?? 0)),
     }))
     .sort((a, b) => b.total - a.total || a.order - b.order);
@@ -136,7 +169,7 @@ export function buildCategoryRows(month: MonthBudget, projection: Projection): C
       monthly: group.total,
       share: (group.total / total) * 100,
       color: group.color,
-      count: group.items.length,
+      count: group.items.length + (group.incoming?.length ?? 0),
     }))
     .sort((a, b) => b.annual - a.annual);
 }

@@ -38,7 +38,12 @@ export type IncomeEntry = {
   categorySource?: CategorySource;
   // Ids of entries the user said this one is not a duplicate of. See dedupe.ts.
   keptApart?: string[];
+  // Tags of its own ("holiday"); "#words" in the name count too. See splits.ts.
+  tags?: string[];
 };
+
+// One part of a split transaction (docs/ACTUAL_FEATURES_PLAN.md, F8).
+export type SplitPart = { id: string; category: string; amount: number; note?: string };
 
 export type ExpenseEntry = {
   id: string;
@@ -71,6 +76,10 @@ export type ExpenseEntry = {
   categorySource?: CategorySource;
   // Ids of entries the user said this one is not a duplicate of. See dedupe.ts.
   keptApart?: string[];
+  // Parts in other categories that add up to `amount`; the row keeps its amount, so a client that
+  // does not know splits still totals the month correctly. See splits.ts.
+  splits?: SplitPart[];
+  tags?: string[];
 };
 
 // A monthly limit on an expense category (see categoryBudgets.ts). Keyed by category name, case and

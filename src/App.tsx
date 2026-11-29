@@ -18,6 +18,8 @@ import {
   AlertCircle,
   Calculator,
   ChartSpline,
+  Split,
+  Hash,
   Landmark,
   ArrowDown,
   ArrowUp,
@@ -241,6 +243,8 @@ import { AgeOfMoneyWidget } from "./AgeOfMoneyWidget";
 import { ageOfMoney } from "./ageOfMoney";
 import { CategoryBudgetPopover } from "./CategoryBudgetPopover";
 import { RuleEditor } from "./RuleEditor";
+import { SplitEditor } from "./SplitEditor";
+import { allTags, expenseParts, hasTag, isSplit, normalizeTag, parseTags, tagTotals, validSplits } from "./splits";
 import { ForecastView } from "./ForecastView";
 import { WhatsNewCard } from "./WhatsNewCard";
 import { WhatsNewSetting } from "./WhatsNewSetting";
@@ -318,6 +322,7 @@ import {
   type FeedbackType,
 } from "./supabase";
 import type {
+  SplitPart,
   Account,
   AccountClass,
   AccountType,
@@ -849,6 +854,8 @@ function App() {
   // A brand-new ledger starts on the country the browser suggests; anything stored replaces it.
   const [budgetEditor, setBudgetEditor] = useState<{ category: string; x: number; y: number } | null>(null);
   // The rule editor (F5): an existing rule's id, or a new rule with an optional starting name.
+  // The split editor (F8): which expense, and where to show it.
+  const [splitEditor, setSplitEditor] = useState<{ expenseId: string; x: number; y: number } | null>(null);
   const [ruleEditor, setRuleEditor] = useState<{ ruleId?: string; initialName?: string; initialCategory?: string } | null>(null);
   const [ledger, setLedger] = useState<LedgerState>(() => createInitialState(initialCountry(window.location.pathname, detectCountryFromBrowser())));
   // Which homepage a first-time visitor sees: "/us/" or a US visitor on "/" gets the US copy.
@@ -1205,21 +1212,30 @@ function App() {
     [ledger.categoryRules],
   );
   const normalizedQuery = query.trim().toLowerCase();
+  // "#holiday" searches by tag (F8): this month's tagged rows, with totals across every month.
+  const searchTag = /^#[\p{L}\p{N}_-]+$/u.test(normalizedQuery) ? normalizeTag(normalizedQuery) : null;
+  const tagSummary = useMemo(() => (searchTag ? tagTotals(ledger.months, searchTag) : null), [ledger.months, searchTag]);
   const visibleIncomes = useMemo(() => {
     const ordered = orderIncomes(currentMonth.incomes, incomeSort);
     if (!normalizedQuery) return ordered;
+    if (searchTag) return ordered.filter((income) => hasTag(income, searchTag));
     return ordered.filter((income) => income.source.toLowerCase().includes(normalizedQuery) || (income.category ?? "").toLowerCase().includes(normalizedQuery));
-  }, [currentMonth.incomes, incomeSort, normalizedQuery]);
+  }, [currentMonth.incomes, incomeSort, normalizedQuery, searchTag]);
   const visibleExpenseGroups = useMemo(() => {
     if (!normalizedQuery) return expenseGroups;
     return buildExpenseGroups(
-      currentMonth.expenses.filter(
-        (expense) =>
-          expense.name.toLowerCase().includes(normalizedQuery) ||
-          expense.category.toLowerCase().includes(normalizedQuery),
+      currentMonth.expenses.filter((expense) =>
+        searchTag
+          ? hasTag(expense, searchTag)
+          : expense.name.toLowerCase().includes(normalizedQuery) ||
+            expense.category.toLowerCase().includes(normalizedQuery) ||
+            (expense.splits ?? []).some((part) => part.category.toLowerCase().includes(normalizedQuery)),
       ),
     );
-  }, [currentMonth.expenses, expenseGroups, normalizedQuery]);
+  }, [currentMonth.expenses, expenseGroups, normalizedQuery, searchTag]);
+  useEffect(() => {
+    if (searchTag) track("tag_searched", {});
+  }, [Boolean(searchTag)]);
   const monthlyBars = useMemo(() => buildMonthlyBars(ledger), [ledger, currentMonth]);
   const monthlyFlowPoints = useMemo(() => buildMonthlyFlowPoints(ledger), [ledger]);
   const healthScore = useMemo(
@@ -2460,7 +2476,10 @@ function App() {
         if (expense.id !== id) return expense;
         // Typing a different amount into a planned debt payment confirms what was actually paid.
         const confirms = expense.scheduledPayment && "amount" in patch && patch.amount !== expense.amount;
-        return { ...expense, ...patch, ...(confirms ? { scheduledPayment: false } : {}) };
+        const next = { ...expense, ...patch, ...(confirms ? { scheduledPayment: false } : {}) };
+        // A new amount no longer matches the split's parts, so the row goes back to one category.
+        if ("amount" in patch && expense.splits && !validSplits(next)) delete next.splits;
+        return next;
       }),
     }));
   }
@@ -3624,6 +3643,41 @@ function App() {
       categoryRules: current.categoryRules.filter((rule) => rule.id !== id),
     }));
     setToast("Transfer rule removed");
+  }
+
+  function openSplitEditor(expenseId: string, x: number, y: number) {
+    setCategoryMenu(null);
+    setSplitEditor({ expenseId, x: x - 160, y: y + 8 });
+  }
+
+  function saveSplit(expenseId: string, parts: SplitPart[]) {
+    offerUndo();
+    updateCurrentMonth((month) => ({
+      ...month,
+      expenses: month.expenses.map((expense) => {
+        if (expense.id !== expenseId) return expense;
+        // The row stays in its folder when that is one of the parts, else moves to the first part's.
+        const home = parts.some((part) => part.category.toLowerCase() === expense.category.trim().toLowerCase()) ? expense.category : parts[0].category;
+        return { ...expense, category: home, splits: parts, categorySource: "user" as const };
+      }),
+    }));
+    setSplitEditor(null);
+    setToast(`Split across ${parts.length} categories`);
+    track("split_saved", { parts: parts.length });
+  }
+
+  function removeSplit(expenseId: string) {
+    offerUndo();
+    updateCurrentMonth((month) => ({
+      ...month,
+      expenses: month.expenses.map((expense) => {
+        if (expense.id !== expenseId) return expense;
+        const { splits: _splits, ...rest } = expense;
+        return rest;
+      }),
+    }));
+    setSplitEditor(null);
+    setToast("Split undone");
   }
 
   function saveRuleFromEditor(draft: RuleDraft, applyToPast: boolean) {
@@ -4861,10 +4915,14 @@ function App() {
                 ref={searchInputRef}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search transactions..."
+                placeholder="Search transactions or #tags..."
                 aria-label="Search transactions"
+                list="ledger-tag-suggestions"
                 aria-keyshortcuts={SHORTCUTS.search.aria}
               />
+              <datalist id="ledger-tag-suggestions">
+                {query.startsWith("#") && allTags(ledger.months).slice(0, 12).map(({ tag }) => <option key={tag} value={`#${tag}`} />)}
+              </datalist>
             </label>
           )}
 
@@ -5149,6 +5207,32 @@ function App() {
 
           {activeView === "ledger" && (
             <section className="viewStack" aria-label="Ledger">
+              {tagSummary && (
+                <div className="tagSummary" role="status">
+                  <Hash size={15} aria-hidden="true" />
+                  <span>
+                    <strong>#{tagSummary.tag}</strong>{" "}
+                    {tagSummary.count ? (
+                      <>
+                        {tagSummary.count} transaction{tagSummary.count === 1 ? "" : "s"} across {tagSummary.months.length} month
+                        {tagSummary.months.length === 1 ? "" : "s"}:{" "}
+                        <b className={ledger.privacyMode ? "masked" : undefined}>{moneyFormatter.format(tagSummary.spent)}</b> spent
+                        {tagSummary.received > 0 && (
+                          <>
+                            , <b className={ledger.privacyMode ? "masked" : undefined}>{moneyFormatter.format(tagSummary.received)}</b> in
+                          </>
+                        )}
+                        . Showing {formatMonth(ledger.selectedMonth)}.
+                      </>
+                    ) : (
+                      "isn't on any transaction yet. Add it to a name, like “Hotel #" + tagSummary.tag + "”."
+                    )}
+                  </span>
+                  <button className="linkButton" type="button" onClick={() => setQuery("")}>
+                    Clear
+                  </button>
+                </div>
+              )}
               <div className="pageHeader">
                 <div>
                   <h2>Ledger</h2>
@@ -5655,9 +5739,26 @@ function App() {
                                   onPeek={(origin) => openPeek({ kind: "expense", id: expense.id, monthKey: ledger.selectedMonth }, origin)}
                                   arriveIndex={arrivalOrder.get(expense.id)}
                                   quietAccount={isUsualAccount(expense.accountId)}
+                                  onOpenSplit={(x, y) => openSplitEditor(expense.id, x, y)}
                                 />
                               );
                             })}
+                            {/* Parts of split rows in other folders that count here (F8). */}
+                            {!categoryCollapsed &&
+                              group.incoming?.map(({ entry, amount, from }) => (
+                                <button
+                                  key={`${entry.id}-in`}
+                                  type="button"
+                                  className="splitIncoming"
+                                  onClick={(event) => openSplitEditor(entry.id, event.clientX, event.clientY)}
+                                  aria-label={`${entry.name}: part of a split in ${from}`}
+                                >
+                                  <Split size={13} aria-hidden="true" />
+                                  <span>{entry.name}</span>
+                                  <em>part of a split in {from}</em>
+                                  <b className={ledger.privacyMode ? "masked" : undefined}>{moneyFormatter.format(amount)}</b>
+                                </button>
+                              ))}
                           </div>
                         );
                       })
@@ -6608,6 +6709,25 @@ function App() {
           />
         )}
 
+        {splitEditor && currentMonth.expenses.some((expense) => expense.id === splitEditor.expenseId) && (
+          <SplitEditor
+            expense={currentMonth.expenses.find((expense) => expense.id === splitEditor.expenseId)!}
+            categories={categoryOptions.map((option) => option.name)}
+            symbol={currencySymbol}
+            formatter={moneyFormatter}
+            privacy={ledger.privacyMode}
+            x={splitEditor.x}
+            y={splitEditor.y}
+            onSave={(parts) => saveSplit(splitEditor.expenseId, parts)}
+            onRemove={
+              isSplit(currentMonth.expenses.find((expense) => expense.id === splitEditor.expenseId)!)
+                ? () => removeSplit(splitEditor.expenseId)
+                : undefined
+            }
+            onClose={() => setSplitEditor(null)}
+          />
+        )}
+
         {ruleEditor && (
           <RuleEditor
             rule={ruleEditor.ruleId ? ledger.categoryRules.find((rule) => rule.id === ruleEditor.ruleId) : undefined}
@@ -6668,6 +6788,7 @@ function App() {
             onUngroup={() => ungroupExpense(menuExpense.id)}
             onLinkDebt={(debtAccountId) => linkExpenseToDebt(menuExpense.id, debtAccountId)}
             onLinkSavings={(toAccountId) => linkExpenseToSavings(menuExpense.id, toAccountId)}
+            onSplit={() => openSplitEditor(menuExpense.id, categoryMenu.x + 160, categoryMenu.y)}
           />
         )}
       </div>
@@ -7773,6 +7894,7 @@ function CategoryContextMenu({
   onUngroup,
   onLinkDebt,
   onLinkSavings,
+  onSplit,
 }: {
   expense: ExpenseEntry;
   options: CategoryOption[];
@@ -7786,6 +7908,7 @@ function CategoryContextMenu({
   onUngroup: () => void;
   onLinkDebt: (debtAccountId: string | undefined) => void;
   onLinkSavings: (toAccountId: string | undefined) => void;
+  onSplit: () => void;
 }) {
   return (
     <div
@@ -7796,6 +7919,11 @@ function CategoryContextMenu({
       onClick={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.preventDefault()}
     >
+      <button className="contextMenuItem contextMenuSplit" type="button" role="menuitem" onClick={onSplit}>
+        <Split size={14} />
+        <span>{isSplit(expense) ? "Edit split" : "Split across categories"}</span>
+      </button>
+      <span className="contextMenuDivider" />
       <div className="contextMenuTitle">
         <span>Move to category</span>
         <strong>{expense.name}</strong>
@@ -8246,9 +8374,11 @@ function ExpenseRow({
   uncounted,
   plan,
   onMarkPaid,
+  onOpenSplit,
 }: {
   expense: ExpenseEntry;
   account?: Account;
+  onOpenSplit?: (x: number, y: number) => void;
   uncounted?: UncountedReason | null;
   plan?: PlanState;
   onMarkPaid?: () => void;
@@ -8348,6 +8478,22 @@ function ExpenseRow({
         )}
         {/* A planned row always repeats (it comes from the account), and its clock already names
             the account, so it shows neither the link badge nor the repeat toggle. */}
+        {isSplit(expense) && (
+          <button
+            className="debtLinkBadge splitBadge"
+            type="button"
+            aria-label={`Split: ${expenseParts(expense).map((part) => `${part.category} ${privacy ? "" : formatter.format(part.amount)}`.trim()).join(", ")}. Edit split`}
+            data-tip={`Split: ${expenseParts(expense).map((part) => `${part.category} ${privacy ? "•••" : formatter.format(part.amount)}`).join(" · ")}`}
+            onClick={(event) => onOpenSplit?.(event.clientX, event.clientY)}
+          >
+            <Split size={15} />
+          </button>
+        )}
+        {(expense.tags ?? []).filter((tag) => !parseTags(expense.name).includes(tag)).slice(0, 2).map((tag) => (
+          <span key={tag} className="tagChip">
+            #{tag}
+          </span>
+        ))}
         {savingsAccountName && (
           <span
             className="debtLinkBadge"

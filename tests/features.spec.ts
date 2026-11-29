@@ -25,7 +25,7 @@ const pension = { id: "p", name: "Pension", accountClass: "investment", type: "p
 test("an existing user sees what applies to them, at most three, once", () => {
   const ctx = context({ ...withSpending, accounts: [pension], importBatches: [{ id: "b" } as never] });
   expect(whatsNewFeatures(ctx, "2000-01-01", []).map((feature) => feature.id)).toEqual(["budgets", "forecast", "rules"]);
-  expect(whatsNewFeatures(ctx, "2000-01-01", ["budgets"]).map((feature) => feature.id)).toEqual(["forecast", "rules"]);
+  expect(whatsNewFeatures(ctx, "2000-01-01", ["budgets"]).map((feature) => feature.id)).toEqual(["forecast", "rules", "splits"]);
 });
 
 test("someone who started after the release never gets the card", () => {
