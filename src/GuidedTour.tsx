@@ -15,7 +15,7 @@ const CHAPTERS: Record<string, Step[]> = {
     { heading: "Save a dashboard report", bullets: ["Export saves the whole dashboard as an image or a PDF, including widgets below the screen.", "With amounts hidden, the export hides them too."], target: ".dashboardExport" },
   ],
   settings: [
-    { heading: "Import a bank statement", bullets: ["In Import data, choose a CSV, OFX, QIF, CAMT (XML) or PDF statement.", "Check the preview, dates and amounts before accepting it. A scanned PDF may need its rows pasted instead."] },
+    { heading: "Import a bank statement", bullets: ["In Import data, choose a CSV, OFX, QIF, CAMT (XML) or PDF statement. Coming from YNAB? Import its Plan.csv, then Register.csv.", "Check the preview, dates and amounts before accepting it. A scanned PDF may need its rows pasted instead."] },
     { heading: "Review before adding", bullets: ["Use the import review to correct columns and categories.", "Check possible duplicates so a transaction you already have is not added twice."] },
   ],
   ledger: [

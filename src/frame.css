@@ -2766,3 +2766,131 @@ body.hasFloatingDone .widgetGrid.isEditing {
 .searchShell input::-webkit-calendar-picker-indicator {
   display: none !important;
 }
+
+/* ── YNAB import (YNAB_IMPORT_SPEC.md, docs/ACTUAL_FEATURES_PLAN.md F7) ──────────────────────── */
+
+.ynabAccounts {
+  display: grid;
+  gap: 8px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ynabAccountsHead {
+  display: grid;
+  gap: 2px;
+}
+
+.ynabAccountsHead strong {
+  font-size: 14px;
+}
+
+.ynabAccountsHead span {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.ynabAccounts ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ynabAccounts li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px 110px 120px;
+  align-items: center;
+  gap: 10px;
+}
+
+.ynabAccounts li.excluded {
+  opacity: 0.55;
+}
+
+.ynabAccountName {
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ynabAccounts select {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.ynabAccounts b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ynabBadge {
+  justify-self: start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(var(--mint-rgb), 0.12);
+  color: var(--mint);
+  font-size: 11.5px;
+  font-style: normal;
+  font-weight: 650;
+}
+
+.ynabBadge.existing {
+  background: rgba(var(--line-rgb), 0.1);
+  color: var(--muted);
+}
+
+.ynabPlanDialog {
+  text-align: left;
+}
+
+.ynabPlanDialog h2,
+.ynabPlanDialog > p:first-of-type {
+  text-align: center;
+}
+
+.ynabPlanGroups {
+  display: grid;
+  gap: 6px;
+  max-height: 180px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ynabPlanGroups li {
+  display: grid;
+  gap: 1px;
+  font-size: 13px;
+}
+
+.ynabPlanGroups span {
+  color: var(--muted);
+}
+
+.ynabPlanBudgets {
+  align-items: flex-start;
+}
+
+@media (max-width: 680px) {
+  .ynabAccounts {
+    padding: 12px 16px;
+  }
+
+  .ynabAccounts li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .ynabAccounts li select {
+    grid-column: 1;
+  }
+}

@@ -3,7 +3,7 @@ import { colors, getMonthKey } from "./finance";
 import { applyNameRules } from "./nameRules";
 import { dateOrderFor, regionOf } from "./region";
 import { findConditionRule, hasConditions, type RuleRow } from "./ruleConditions";
-import type { CategoryRule, CategorySource, LedgerState, MonthBudget, TransactionKind } from "./types";
+import type { CategoryRule, CategorySource, LedgerState, MonthBudget, SplitPart, TransactionKind } from "./types";
 
 export type CsvImportRow = {
   id: string;
@@ -45,6 +45,12 @@ export type CsvImportRow = {
   // The rule with conditions that categorised this row (ruleConditions.ts). Import learning skips
   // such rows, so "Amazon over £500 is Household" never teaches "Amazon is Household".
   ruleId?: string;
+  // Imports that know each row's own account (YNAB's register spans several); otherwise the
+  // review's one account applies.
+  accountId?: string;
+  // Carried onto the entry: YNAB flags become tags, YNAB splits become parts (F7, F8).
+  tags?: string[];
+  splits?: SplitPart[];
 };
 
 export type LedgerMatch = {
@@ -401,7 +407,7 @@ export function sortImportRows(rows: CsvImportRow[]): CsvImportRow[] {
   );
 }
 
-function parseCsvTable(text: string): string[][] {
+export function parseCsvTable(text: string): string[][] {
   const delimiter = detectDelimiter(text);
   const rows: string[][] = [];
   let row: string[] = [];
@@ -575,7 +581,7 @@ function readAmount(cells: string[], columns: ColumnMap): number | null {
   return Number((credit - debit).toFixed(2));
 }
 
-function parseAmount(value: string): number | null {
+export function parseAmount(value: string): number | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
 

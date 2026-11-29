@@ -1,7 +1,7 @@
 # Features from Actual Budget: master plan
 
 Branch: `claude/actual-features`, built on `claude/planned-vs-actual-money`.
-Status: **in progress** (steps 1–8 of §8 built) · Written 2026-11-28.
+Status: **in progress** (steps 1–9 of §8 built) · Written 2026-11-28.
 
 Actual Budget (github.com/actualbudget/actual, MIT, "Copyright James Long") has several features The
 Income Tracker lacks. This plan says which ones we take, how each fits the app as it is today, how
@@ -206,6 +206,7 @@ _Who it is for:_ people switching from YNAB, the most common budgeting app our v
   `PLANNED_VS_ACTUAL.md` §5, and split rows ("Split (1/3)" memos) become one entry with splits (F8).
 - **Tests.** `tests/ynab.spec.ts` as listed in the spec, plus transfers and splits. E2E: drop both
   files, review, apply.
+- **As built.** See the note at the top of `YNAB_IMPORT_SPEC.md`.
 
 ### F8. Split transactions and tags
 

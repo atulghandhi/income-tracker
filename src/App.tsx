@@ -247,6 +247,9 @@ import { SplitEditor } from "./SplitEditor";
 import { allTags, expenseParts, hasTag, isSplit, normalizeTag, parseTags, tagTotals, validSplits } from "./splits";
 import { ForecastView } from "./ForecastView";
 import { WhatsNewCard } from "./WhatsNewCard";
+import { YnabAccountsSection } from "./YnabAccountsSection";
+import { YnabPlanDialog } from "./YnabPlanDialog";
+import { applyYnabAccounts, detectYnabFile, parseYnabPlan, parseYnabRegister, type YnabAccountDraft, type YnabPlan } from "./ynab";
 import { WhatsNewSetting } from "./WhatsNewSetting";
 import {
   biggestCategory,
@@ -786,11 +789,14 @@ type ImportReviewState = {
   format: ImportFormat;
   // Issuer read from a PDF's letterhead, when recognised.
   bank?: string;
+  // A YNAB register: the accounts it brings, applied with the rows (ynab.ts). Each row carries its
+  // own account, so the review's single account does not apply.
+  ynab?: { accounts: YnabAccountDraft[] };
 };
 // What a review was parsed from. Text sources re-parse from the raw text when the
 // sign-flip toggle is used; PDF sources re-parse from the extracted page text.
 type ImportSource = { kind: "text"; text: string } | { kind: "pdf"; pages: PdfPageText[] };
-type ImportFormat = "csv" | "ofx" | "qif" | "camt" | "pdf" | "paste" | "feed";
+type ImportFormat = "csv" | "ofx" | "qif" | "camt" | "pdf" | "paste" | "feed" | "ynab";
 type LastImportAction = {
   batchId: string;
   fileName: string;
@@ -855,6 +861,10 @@ function App() {
   const [budgetEditor, setBudgetEditor] = useState<{ category: string; x: number; y: number } | null>(null);
   // The rule editor (F5): an existing rule's id, or a new rule with an optional starting name.
   // The split editor (F8): which expense, and where to show it.
+  // YNAB (F7): a Plan.csv waiting for its dialog, and what it taught for the register's review.
+  const [ynabPlan, setYnabPlan] = useState<YnabPlan | null>(null);
+  const [ynabCategories, setYnabCategories] = useState<string[]>([]);
+  const ynabCardNamesRef = useRef<string[]>([]);
   const [splitEditor, setSplitEditor] = useState<{ expenseId: string; x: number; y: number } | null>(null);
   const [ruleEditor, setRuleEditor] = useState<{ ruleId?: string; initialName?: string; initialCategory?: string } | null>(null);
   const [ledger, setLedger] = useState<LedgerState>(() => createInitialState(initialCountry(window.location.pathname, detectCountryFromBrowser())));
@@ -1202,11 +1212,12 @@ function App() {
         : ["Unsorted", "Income", "Home", "Food", "Bills", "Travel", "Subscriptions", "Health", "Tax", "Debt payments", "Transfers"],
     );
     categoryOptions.forEach((option) => names.add(option.name));
+    ynabCategories.forEach((name) => names.add(name));
     importReview?.rows.forEach((row) => {
       if (row.category) names.add(row.category);
     });
     return Array.from(names).sort((a, b) => a.localeCompare(b));
-  }, [categoryOptions, importReview?.rows, region]);
+  }, [categoryOptions, importReview?.rows, region, ynabCategories]);
   const transferRules = useMemo(
     () => ledger.categoryRules.filter((rule) => rule.kind === "transfer"),
     [ledger.categoryRules],
@@ -3437,7 +3448,65 @@ function App() {
   // Shared inlet for every capture path (file upload, PDF statement, paste). Parses
   // whatever format arrives, opens the review, and — when the user opted in — asks
   // the AI backstop to upgrade the low-confidence rows in the background.
+  // YNAB exports (F7): the Plan opens its own small dialog; the Register opens the usual review
+  // with its accounts on top.
+  function openYnabImport(text: string, sourceName: string, kind: "register" | "plan") {
+    if (kind === "plan") {
+      setYnabPlan(parseYnabPlan(text));
+      return;
+    }
+    const result = parseYnabRegister({ text, state: ledger, fileName: sourceName, cardAccountNames: ynabCardNamesRef.current, createId });
+    setImportReview({
+      fileName: sourceName,
+      rows: matchLedgerEntries(result.rows, ledger, moneyFormatter),
+      errors: result.errors,
+      totalRows: result.totalRows,
+      signInverted: false,
+      canFlip: false,
+      format: "ynab",
+      ynab: { accounts: result.accounts },
+    });
+    setToast(`YNAB: ${result.accounts.length} account${result.accounts.length === 1 ? "" : "s"} and ${result.rows.filter((row) => row.include).length} transactions ready for review`);
+    track("import_reviewed", {
+      source: "ynab",
+      rows: bucketCount(result.rows.length),
+      auto: result.rows.filter((row) => !row.duplicate && row.confidence >= 0.9).length,
+      check: result.rows.filter((row) => !row.duplicate && row.confidence >= 0.6 && row.confidence < 0.9).length,
+      needs: result.rows.filter((row) => row.duplicate || row.confidence < 0.6).length,
+    });
+  }
+
+  function applyYnabPlan(setBudgets: boolean) {
+    if (!ynabPlan) return;
+    ynabCardNamesRef.current = ynabPlan.cardAccountNames;
+    setYnabCategories(ynabPlan.categories);
+    const plan = ynabPlan;
+    setYnabPlan(null);
+    if (!setBudgets || !plan.latestMonth) {
+      setToast(`${plan.categories.length} YNAB categories ready for your import`);
+      return;
+    }
+    offerUndo();
+    updateLedger((current) => {
+      let budgets = current.categoryBudgets;
+      for (const [category, amount] of Object.entries(plan.assigned)) {
+        if (findBudget(budgets, category)) continue;
+        budgets = setCategoryBudget(budgets, { category, amount, rollover: false, onlyThisMonth: false }, plan.latestMonth!);
+      }
+      return { ...current, categoryBudgets: budgets };
+    });
+    setToast(`Budgets set for ${Object.keys(plan.assigned).length} YNAB categories`);
+    track("budget_set", { created: true, rollover: false, one_month: false });
+  }
+
   function openImportReview(source: ImportSource, sourceName: string, flipOverride?: boolean) {
+    if (source.kind === "text") {
+      const ynabKind = detectYnabFile(source.text);
+      if (ynabKind) {
+        openYnabImport(source.text, sourceName, ynabKind);
+        return;
+      }
+    }
     lastImportSourceRef.current = { source, sourceName };
     const common = { fileName: sourceName, state: ledger, fallbackMonthKey: ledger.selectedMonth, flipSigns: flipOverride };
     let result: CsvImportResult;
@@ -3712,13 +3781,22 @@ function App() {
   function confirmCsvImport() {
     if (!importReview) return;
     const importAccountId = importReview.accountId;
+    // A YNAB row carries its own account; every other import puts all rows in the review's one.
+    const rowAccount = (row: CsvImportRow) => row.accountId ?? importAccountId;
+    const ynabDrafts = importReview.ynab?.accounts ?? [];
+    // Rows on a YNAB account left out of the import go to no account rather than a missing one.
+    const keptAccount = (id: string | undefined) => (id && ynabDrafts.some((draft) => draft.id === id && !draft.include && !draft.matchExistingId) ? undefined : id);
     // Transfers linked to another of the user's accounts import (and move both balances).
-    const isLinkedTransfer = (row: CsvImportRow) => row.kind === "transfer" && Boolean(row.transferAccountId) && Boolean(importAccountId);
+    const isLinkedTransfer = (row: CsvImportRow) =>
+      row.kind === "transfer" && Boolean(keptAccount(row.transferAccountId)) && Boolean(keptAccount(rowAccount(row)));
     const rowsToImport = importReview.rows.filter((row) => row.include && (row.kind !== "transfer" || isLinkedTransfer(row)));
     // Rows flagged as transfers between the user's own accounts: never imported, but their
     // payee patterns are saved so future imports auto-skip them and existing matches are swept.
-    const transferRows = importReview.rows.filter((row) => row.kind === "transfer");
-    if (!rowsToImport.length && !transferRows.length) {
+    // YNAB names transfers by account ("Transfer : Savings") and links them itself, so they teach
+    // no payee rules.
+    const transferRows = importReview.ynab ? [] : importReview.rows.filter((row) => row.kind === "transfer");
+    const newYnabAccounts = ynabDrafts.filter((draft) => draft.include).length;
+    if (!rowsToImport.length && !transferRows.length && !newYnabAccounts) {
       setToast("No transactions selected");
       return;
     }
@@ -3736,7 +3814,9 @@ function App() {
       // the bank row takes their place, so the month counts it once.
       const replaced = new Map<string, NonNullable<CsvImportRow["replaces"]>>();
 
-      const byId = new Map(current.accounts.map((account) => [account.id, account]));
+      // YNAB accounts first, so rows and transfers can point at them.
+      const accounts = ynabDrafts.length ? applyYnabAccounts(current.accounts, ynabDrafts, pickAccountColor) : current.accounts;
+      const byId = new Map(accounts.map((account) => [account.id, account]));
       rowsToImport.forEach((row, index) => {
         const month = months[row.monthKey] ?? seedMonthFromPrevious();
         const planned = row.kind === "transfer" ? replacedTransferEntry(current.months, row) : replacedEntryFor(current.months, row);
@@ -3759,7 +3839,7 @@ function App() {
 
         if (isLinkedTransfer(row)) {
           // Stored the same way whichever statement it came from (transferLinks.ts).
-          const shape = transferShape(transferLeg(row, importAccountId!, row.transferAccountId!), byId);
+          const shape = transferShape(transferLeg(row, keptAccount(rowAccount(row))!, row.transferAccountId!), byId);
           const name = row.name.trim() || row.description;
           if (shape.kind === "income") {
             const entry: IncomeEntry = {
@@ -3806,9 +3886,10 @@ function App() {
             recurring: repeats,
             date: row.date,
             imported,
-            accountId: importReview.accountId,
+            accountId: keptAccount(rowAccount(row)),
             categorySource: row.categorySource,
             keptApart,
+            ...(row.tags?.length ? { tags: row.tags } : {}),
           };
           months[row.monthKey] = {
             ...month,
@@ -3828,11 +3909,13 @@ function App() {
           recurring: repeats,
           date: row.date,
           imported,
-          debtAccountId: row.kind === "debt-payment" ? row.debtAccountId : undefined,
+          debtAccountId: row.kind === "debt-payment" ? keptAccount(row.debtAccountId) : undefined,
           toAccountId: planned && "toAccountId" in planned ? planned.toAccountId : undefined,
-          accountId: importReview.accountId,
+          accountId: keptAccount(rowAccount(row)),
           categorySource: row.categorySource,
           keptApart,
+          ...(row.tags?.length ? { tags: row.tags } : {}),
+          ...(row.splits && validSplits({ amount: Math.abs(row.amount), splits: row.splits }) ? { splits: row.splits } : {}),
         };
         months[row.monthKey] = {
           ...month,
@@ -3866,6 +3949,7 @@ function App() {
 
       return {
         ...current,
+        accounts,
         months: swept.months,
         categoryRules: nextRules,
         importBatches,
@@ -3907,6 +3991,7 @@ function App() {
     });
 
     const parts: string[] = [];
+    if (newYnabAccounts) parts.push(`${newYnabAccounts} account${newYnabAccounts === 1 ? "" : "s"} from YNAB`);
     if (rowsToImport.length) parts.push(`Imported ${rowsToImport.length} transaction${rowsToImport.length === 1 ? "" : "s"}`);
     if (replacedCount) parts.push(`replaced ${replacedCount} you already had`);
     if (transferRows.length) parts.push(`saved ${transferRows.length} transfer rule${transferRows.length === 1 ? "" : "s"}`);
@@ -6695,6 +6780,14 @@ function App() {
               )
             }
             transferAccounts={transferAccountChoices(ledger.accounts, importReview.accountId)}
+            onYnabAccountChange={(id, patch) =>
+              setImportReview((current) =>
+                current?.ynab
+                  ? { ...current, ynab: { accounts: current.ynab.accounts.map((draft) => (draft.id === id ? { ...draft, ...patch } : draft)) } }
+                  : current,
+              )
+            }
+            privacy={ledger.privacyMode}
             onClose={() => {
               feedRowMapRef.current = null; // cancelled feed reviews stay staged
               setImportReview(null);
@@ -6706,6 +6799,16 @@ function App() {
             onKeepApart={keepImportRowApart}
             onBulkCategory={applyImportCategoryToIncluded}
             onConfirm={confirmCsvImport}
+          />
+        )}
+
+        {ynabPlan && (
+          <YnabPlanDialog
+            plan={ynabPlan}
+            formatter={moneyFormatter}
+            budgeted={(ledger.categoryBudgets ?? []).map((budget) => budget.category)}
+            onApply={applyYnabPlan}
+            onClose={() => setYnabPlan(null)}
           />
         )}
 
@@ -7409,7 +7512,11 @@ function ImportReviewModal({
   onBulkCategory,
   onConfirm,
   transferAccounts,
+  onYnabAccountChange,
+  privacy,
 }: {
+  onYnabAccountChange: (id: string, patch: Partial<YnabAccountDraft>) => void;
+  privacy: boolean;
   review: ImportReviewState;
   categoryOptions: string[];
   debtAccounts: Account[];
@@ -7433,7 +7540,8 @@ function ImportReviewModal({
   const duplicateCount = review.rows.filter((row) => row.duplicate).length;
   const replacingCount = new Set(review.rows.filter((row) => row.include && row.replaces).map((row) => row.replaces!.entryId)).size;
   const totalAmount = review.rows.filter((row) => row.include).reduce((sum, row) => sum + row.amount, 0);
-  const hasErrors = review.errors.length > 0 && review.rows.length === 0;
+  const ynabAccountCount = review.ynab?.accounts.filter((draft) => draft.include).length ?? 0;
+  const hasErrors = review.errors.length > 0 && review.rows.length === 0 && !ynabAccountCount;
 
   // Confidence triage: rows the pipeline is sure about stay out of the way; the
   // user's attention goes only where the system is unsure.
@@ -7452,7 +7560,9 @@ function ImportReviewModal({
       <section className="importModal" role="dialog" aria-modal="true" aria-labelledby="import-review-title">
         <header className="importModalHeader">
           <div>
-            <span className="eyebrow">{review.format === "pdf" ? `PDF statement review${review.bank ? ` · ${review.bank}` : ""}` : "CSV Review"}</span>
+            <span className="eyebrow">
+              {review.format === "pdf" ? `PDF statement review${review.bank ? ` · ${review.bank}` : ""}` : review.format === "ynab" ? "YNAB register review" : "CSV Review"}
+            </span>
             <h2 id="import-review-title">{review.fileName}</h2>
           </div>
           <button className="iconButton" type="button" onClick={onClose} aria-label="Close CSV review">
@@ -7479,6 +7589,8 @@ function ImportReviewModal({
             Net <b className={totalAmount >= 0 ? "positiveText" : "negativeText"}>{formatter.format(totalAmount)}</b>
           </span>
         </div>
+
+        {review.ynab && <YnabAccountsSection drafts={review.ynab.accounts} formatter={formatter} privacy={privacy} onChange={onYnabAccountChange} />}
 
         {review.canFlip && review.signInverted && (
           <div className="signFlipBanner" role="status">
@@ -7523,7 +7635,7 @@ function ImportReviewModal({
                   </button>
                 )}
               </div>
-              {accounts.length > 0 && (
+              {accounts.length > 0 && !review.ynab && (
                 <label className="bulkCategoryField importAccountField">
                   <span className="accountToastDot" style={{ background: accounts.find((account) => account.id === review.accountId)?.color }} />
                   <span>All rows go into</span>
@@ -7610,8 +7722,12 @@ function ImportReviewModal({
           <button className="commandButton" type="button" onClick={onClose}>
             Cancel
           </button>
-          <button className="navCta inlineCta" type="button" disabled={selectedCount === 0 || hasErrors} onClick={onConfirm}>
-            {reviewCount > 0 ? `Import ${selectedCount} (review ${reviewCount})` : `Import ${selectedCount}`}
+          <button className="navCta inlineCta" type="button" disabled={(selectedCount === 0 && !ynabAccountCount) || hasErrors} onClick={onConfirm}>
+            {selectedCount === 0 && ynabAccountCount
+              ? `Bring in ${ynabAccountCount} account${ynabAccountCount === 1 ? "" : "s"}`
+              : reviewCount > 0
+                ? `Import ${selectedCount} (review ${reviewCount})`
+                : `Import ${selectedCount}`}
           </button>
         </footer>
       </section>

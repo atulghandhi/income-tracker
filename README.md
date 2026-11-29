@@ -100,6 +100,11 @@ between, about), account and day of the month, joined by all or any, with an opt
 thousand futures for those accounts with Actual Budget's Monte Carlo engine (`src/monteCarlo/`), in
 a Web Worker, and says in how many of ten the money lasts.
 
+Ledger rows can be **split** across categories (right-click a row) and **tagged** with
+`#words` in their name; searching `#holiday` shows the tag's total across months
+(`src/splits.ts`). A **YNAB** export imports too: Plan.csv for categories and budgets, then
+Register.csv for accounts and transactions (`src/ynab.ts`, `YNAB_IMPORT_SPEC.md`).
+
 These follow features of [Actual Budget](https://github.com/actualbudget/actual) (MIT); see
 `THIRD_PARTY_NOTICES.md` and the plan for the rest in `docs/ACTUAL_FEATURES_PLAN.md`.
 
