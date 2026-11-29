@@ -73,6 +73,21 @@ export type ExpenseEntry = {
   keptApart?: string[];
 };
 
+// A monthly limit on an expense category (see categoryBudgets.ts). Keyed by category name, case and
+// spacing ignored. Covers every month from `startMonth`; `overrides` changes single months.
+export type CategoryBudget = {
+  id: string;
+  category: string;
+  amount: number;
+  // First month ("YYYY-MM") the budget covers.
+  startMonth: string;
+  // Carry what is left (or overspent) into the next month.
+  rollover?: boolean;
+  overrides?: Record<string, number>;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type GoalFundingMode = "fixed" | "fill" | "auto";
 
 export type SavingsGoal = {
@@ -441,6 +456,8 @@ export type LedgerState = {
   assumedInvestmentReturn: number;
   categoryRules: CategoryRule[];
   nameRules: NameRule[];
+  // Monthly limits on expense categories. Absent until the first one is set.
+  categoryBudgets?: CategoryBudget[];
   importBatches: ImportBatch[];
   // The user's decisions on the subscriptions page: cancelled, removed, reclassified, tolerance.
   subscriptionPrefs: SubscriptionPreference[];

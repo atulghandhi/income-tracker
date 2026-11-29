@@ -236,6 +236,8 @@ import { buildSampleLedger, sampleCountry } from "./sampleData";
 import { WidgetGrid, type WidgetRenderer } from "./WidgetGrid";
 import { INSIGHT_WIDGET_SPECS, InsightWidgetCard } from "./InsightWidgetCard";
 import HealthPanel from "./HealthPanel";
+import { CategoryBudgetPopover } from "./CategoryBudgetPopover";
+import { categoryBudgetStatus, findBudget, removeCategoryBudget, renameBudgetCategory, setCategoryBudget, type BudgetEdit } from "./categoryBudgets";
 import { buildCategoryRows, buildExpenseGroups, buildIncomeGroups, buildMonthlyBars, categoryColor, categoryEmoji } from "./ledgerGroups";
 import { buildInsightsModel, visibleSignals } from "./insightsData";
 import { normalizeInsightsState, setWidgetVariant } from "./insightsState";
@@ -789,6 +791,7 @@ function App() {
   // A deep link straight into an app page (/accounts) skips the marketing landing.
   const [showLanding, setShowLanding] = useState(() => !DEV_SAMPLE_COUNTRY && !viewFromPath(window.location.pathname) && !localStorage.getItem("hasSeenLanding"));
   // A brand-new ledger starts on the country the browser suggests; anything stored replaces it.
+  const [budgetEditor, setBudgetEditor] = useState<{ category: string; x: number; y: number } | null>(null);
   const [ledger, setLedger] = useState<LedgerState>(() => createInitialState(initialCountry(window.location.pathname, detectCountryFromBrowser())));
   // Which homepage a first-time visitor sees: "/us/" or a US visitor on "/" gets the US copy.
   const [landingRegion] = useState(() => chooseLandingRegion(window.location.pathname));
@@ -2922,6 +2925,9 @@ function App() {
 
   function renameExpenseCategory(from: string, to: string) {
     if (from === to) return;
+    if (findBudget(ledger.categoryBudgets, from)) {
+      updateLedger((current) => ({ ...current, categoryBudgets: renameBudgetCategory(current.categoryBudgets, from, to) }));
+    }
     updateCurrentMonth((month) => ({
       ...month,
       expenses: month.expenses.map((expense) => (expense.category === from ? { ...expense, category: to } : expense)),
@@ -2933,6 +2939,28 @@ function App() {
       next.add(to);
       return next;
     });
+  }
+
+  function openBudgetEditor(category: string, target: HTMLElement) {
+    const box = target.getBoundingClientRect();
+    setBudgetEditor({ category, x: box.right - 280, y: box.bottom + 6 });
+  }
+
+  function saveCategoryBudget(edit: BudgetEdit) {
+    const existed = Boolean(findBudget(ledger.categoryBudgets, edit.category));
+    offerUndo();
+    updateLedger((current) => ({ ...current, categoryBudgets: setCategoryBudget(current.categoryBudgets, edit, current.selectedMonth) }));
+    setBudgetEditor(null);
+    setToast(existed ? `${edit.category} budget saved` : `Budget set for ${edit.category}`);
+    track("budget_set", { created: !existed, rollover: edit.rollover, one_month: edit.onlyThisMonth });
+  }
+
+  function removeBudget(category: string) {
+    offerUndo();
+    updateLedger((current) => ({ ...current, categoryBudgets: removeCategoryBudget(current.categoryBudgets, category) }));
+    setBudgetEditor(null);
+    setToast(`${category} budget removed`);
+    track("budget_removed");
   }
 
   function deleteExpenseCategory(category: string) {
@@ -5247,6 +5275,8 @@ function App() {
                           group.category && dropPreview?.type === "category" && dropPreview.category === group.category,
                         );
                         const categoryCollapsed = Boolean(group.category && collapsedCategories.has(group.category));
+                        const categoryBudget = group.category ? findBudget(ledger.categoryBudgets, group.category) : undefined;
+                        const budgetStatus = categoryBudget ? categoryBudgetStatus(categoryBudget, ledger.months, ledger.selectedMonth) : null;
 
                         return (
                           <div
@@ -5281,9 +5311,29 @@ function App() {
                                     if (event.key === "Enter") event.currentTarget.blur();
                                   }}
                                 />
-                                <em>{group.items.length} {group.items.length === 1 ? "expense" : "expenses"}</em>
+                                <em>
+                                  {group.items.length} {group.items.length === 1 ? "expense" : "expenses"}
+                                  {budgetStatus && (
+                                    <span className={`categoryBudgetLeft ${budgetStatus.tone}${ledger.privacyMode ? " masked" : ""}`}>
+                                      {" · "}
+                                      {budgetStatus.remaining >= 0
+                                        ? `${moneyFormatter.format(budgetStatus.remaining)} of ${moneyFormatter.format(budgetStatus.available)} left`
+                                        : `${moneyFormatter.format(-budgetStatus.remaining)} over ${moneyFormatter.format(budgetStatus.available)}`}
+                                    </span>
+                                  )}
+                                </em>
                                 <b className={ledger.privacyMode ? "masked" : ""}>{moneyFormatter.format(group.total)}</b>
                                 <span className="categoryActions">
+                                  <button
+                                    className={categoryBudget ? "categoryBudgetButton active" : "categoryBudgetButton"}
+                                    type="button"
+                                    onClick={(event) => openBudgetEditor(group.category, event.currentTarget)}
+                                    aria-label={categoryBudget ? `Edit ${group.category} budget` : `Set a budget for ${group.category}`}
+                                    aria-haspopup="dialog"
+                                    title={categoryBudget ? "Edit budget" : "Set a budget"}
+                                  >
+                                    <PiggyBank size={15} />
+                                  </button>
                                   <button
                                     className="categoryCollapseButton"
                                     type="button"
@@ -5303,6 +5353,30 @@ function App() {
                                     <Trash2 size={14} />
                                   </button>
                                 </span>
+                                {budgetStatus && budgetStatus.available > 0 && (
+                                  <span
+                                    className={`categoryBudgetBar ${budgetStatus.tone}`}
+                                    role="meter"
+                                    aria-label={`${group.category} budget`}
+                                    aria-valuemin={0}
+                                    aria-valuemax={100}
+                                    aria-valuenow={Math.round(Math.min(budgetStatus.ratio, 1) * 100)}
+                                    aria-valuetext={ledger.privacyMode ? `${Math.round(budgetStatus.ratio * 100)}% used` : `${moneyFormatter.format(budgetStatus.spent + budgetStatus.planned)} of ${moneyFormatter.format(budgetStatus.available)} used`}
+                                  >
+                                    <i style={{ width: `${Math.min(100, (budgetStatus.spent / budgetStatus.available) * 100)}%` }} />
+                                    <i
+                                      className="planned"
+                                      style={{ width: `${Math.max(0, Math.min(100, ((budgetStatus.spent + budgetStatus.planned) / budgetStatus.available) * 100) - Math.min(100, (budgetStatus.spent / budgetStatus.available) * 100))}%` }}
+                                    />
+                                  </span>
+                                )}
+                                {budgetStatus && (
+                                  <span className={`categoryBudgetCaption ${budgetStatus.tone}${ledger.privacyMode ? " masked" : ""}`} aria-hidden="true">
+                                    {budgetStatus.remaining >= 0
+                                      ? `${moneyFormatter.format(budgetStatus.remaining)} of ${moneyFormatter.format(budgetStatus.available)} left`
+                                      : `${moneyFormatter.format(-budgetStatus.remaining)} over ${moneyFormatter.format(budgetStatus.available)}`}
+                                  </span>
+                                )}
                               </div>
                             )}
                             {!categoryCollapsed && group.items.map((expense) => {
@@ -6233,6 +6307,29 @@ function App() {
             onKeepApart={keepImportRowApart}
             onBulkCategory={applyImportCategoryToIncluded}
             onConfirm={confirmCsvImport}
+          />
+        )}
+
+        {budgetEditor && (
+          <CategoryBudgetPopover
+            key={budgetEditor.category}
+            category={budgetEditor.category}
+            budget={findBudget(ledger.categoryBudgets, budgetEditor.category)}
+            status={(() => {
+              const budget = findBudget(ledger.categoryBudgets, budgetEditor.category);
+              return budget ? categoryBudgetStatus(budget, ledger.months, ledger.selectedMonth) : null;
+            })()}
+            suggested={currentMonth.expenses.filter((expense) => expense.category.trim().toLowerCase() === budgetEditor.category.trim().toLowerCase()).reduce((sum, expense) => sum + expense.amount, 0)}
+            monthLabel={formatMonth(ledger.selectedMonth).replace(/ \d{4}$/, "")}
+            symbol={currencySymbol}
+            formatter={moneyFormatter}
+            privacy={ledger.privacyMode}
+            carryLabel={t("Carry what's left over into next month")}
+            x={budgetEditor.x}
+            y={budgetEditor.y}
+            onSave={saveCategoryBudget}
+            onRemove={() => removeBudget(budgetEditor.category)}
+            onClose={() => setBudgetEditor(null)}
           />
         )}
 

@@ -66,6 +66,8 @@ export type AnalyticsEvent =
   | "statement_dropped" // {} — a statement file dropped anywhere on the app
   | "ledger_import_click" // {} — the Import button in the Ledger header
   | "income_grouped" // { action: "create"|"join" } — incomes grouped by drag and drop
+  | "budget_set" // { created, rollover, one_month } — a category budget was set or changed
+  | "budget_removed" // {}
   // Homepage conversion (the static pages send static_pageview and cta_click themselves):
   | "landing_view" // { region } — the homepage was shown
   | "landing_cta" // { cta: "hero"|"nav"|"skip"|"closing", region } — a button that opens the app

@@ -1605,3 +1605,265 @@ body.hasFloatingDone .widgetGrid.isEditing {
     opacity: 1;
   }
 }
+
+/* ─── Category budgets ────────────────────────────────────────────────────────
+   A budget is a 3px rail under its folder header: the category's own colour for what was spent,
+   the same colour hatched for what is planned. Amber from 85%, red once over. The control that
+   sets it waits for intent like the folder's other actions, unless a budget exists. */
+.categoryBudgetLeft {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.categoryBudgetLeft.warning {
+  color: var(--amber);
+}
+
+.categoryBudgetLeft.danger {
+  color: var(--red);
+  font-weight: 650;
+}
+
+.categoryBudgetBar {
+  grid-column: 2 / -1;
+  flex-basis: 100%;
+  display: flex;
+  height: 3px;
+  margin: 3px 0 2px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--track);
+}
+
+.categoryBudgetBar i {
+  display: block;
+  height: 100%;
+  background: color-mix(in srgb, var(--category-color, var(--mint)) 82%, var(--ink));
+  transition: width 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.categoryBudgetBar i.planned {
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--category-color, var(--mint)) 55%, transparent) 0 3px,
+    transparent 3px 5px
+  );
+}
+
+.categoryBudgetBar.warning i:not(.planned) {
+  background: var(--amber);
+}
+
+.categoryBudgetBar.danger i:not(.planned) {
+  background: var(--red);
+}
+
+:is(.panel.expense, .panel.income) .categoryBudgetButton {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+
+:is(.panel.expense, .panel.income) .categoryBudgetButton:hover,
+:is(.panel.expense, .panel.income) .categoryBudgetButton:focus-visible {
+  outline: none;
+  background: var(--field);
+  color: var(--ink);
+}
+
+:is(.panel.expense, .panel.income) .categoryBudgetButton.active {
+  color: color-mix(in srgb, var(--category-color, var(--mint)) 70%, var(--ink));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(.panel.expense, .panel.income) .categoryBudgetButton:not(.active) {
+    opacity: 0;
+    transition: opacity 140ms ease;
+  }
+
+  :is(.panel.expense, .panel.income) .expenseGroup:hover .categoryBudgetButton,
+  :is(.panel.expense, .panel.income) .expenseGroupHeader:focus-within .categoryBudgetButton {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 680px) {
+  .categoryBudgetBar {
+    grid-column: 1 / -1;
+  }
+}
+
+.budgetPopover {
+  position: fixed;
+  z-index: 140;
+  display: grid;
+  gap: 10px;
+  width: min(280px, calc(100vw - 24px));
+  padding: 12px;
+  border: 1px solid rgba(var(--line-rgb), 0.16);
+  border-radius: var(--radius-lg);
+  background: rgba(var(--nav-rgb), 0.96);
+  box-shadow:
+    0 18px 54px rgba(var(--bg-deep-rgb), 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(22px);
+  color: var(--ink);
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  animation: menuIn 130ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.budgetPopoverTitle {
+  display: grid;
+  gap: 2px;
+}
+
+.budgetPopoverTitle span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.budgetPopoverTitle strong {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 680;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.budgetAmountField {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.budgetAmountField:focus-within {
+  border-color: rgba(var(--mint-rgb), 0.6);
+  box-shadow: 0 0 0 3px rgba(var(--mint-rgb), 0.14);
+}
+
+.budgetAmountField i {
+  color: var(--muted);
+  font-style: normal;
+  font-weight: 600;
+}
+
+.budgetAmountField input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.budgetAmountField em {
+  color: var(--muted);
+  font-size: 12px;
+  font-style: normal;
+}
+
+.budgetPopoverNote {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.budgetToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.budgetToggle input {
+  accent-color: var(--mint);
+}
+
+.budgetPopoverActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.budgetPopoverActions button {
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.budgetRemove {
+  margin-right: auto;
+  background: transparent;
+  color: var(--red);
+}
+
+.budgetRemove:hover {
+  background: var(--red-soft);
+}
+
+.budgetSave {
+  background: var(--mint);
+  color: var(--on-mint);
+}
+
+.budgetSave:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.categoryBudgetCaption {
+  display: none;
+}
+
+/* Phones have no hover: an unset budget's button waits until the folder's name is tapped, so long
+   category names keep their room, and the "left" figure (the count line is hidden here) sits under
+   the rail instead. */
+@media (max-width: 680px) {
+  :is(.panel.expense, .panel.income) .categoryBudgetButton:not(.active) {
+    display: none;
+  }
+
+  :is(.panel.expense, .panel.income) .expenseGroupHeader:focus-within .categoryBudgetButton {
+    display: inline-grid;
+  }
+
+  .categoryBudgetCaption {
+    display: block;
+    grid-column: 2 / -1;
+    margin: -2px 0 2px;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .categoryBudgetCaption.warning {
+    color: var(--amber);
+  }
+
+  .categoryBudgetCaption.danger {
+    color: var(--red);
+  }
+}

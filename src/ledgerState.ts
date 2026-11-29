@@ -6,6 +6,7 @@
 // Android apps) may add fields; an older web build that dropped them and saved
 // would erase them for everyone.
 
+import { normalizeCategoryBudgets } from "./categoryBudgets";
 import { syncLinkedGoals, linkSavingsTransfers } from "./accountLinks";
 import { assignMissingAccounts, distinctAccountColors, isoToday } from "./accountFlow";
 import { normalizeAllocationSettings } from "./allocate";
@@ -36,6 +37,7 @@ import type {
   Account,
   AccountClass,
   AccountType,
+  CategoryBudget,
   CategoryRule,
   CurrencyCode,
   ImportBatch,
@@ -147,6 +149,7 @@ export function normalizeStateFields(rawState: Partial<LedgerState>): LedgerStat
         : fallback.assumedInvestmentReturn,
       categoryRules: normalizeCategoryRules(state.categoryRules),
       nameRules: normalizeNameRules(state.nameRules),
+      ...budgetsField(state.categoryBudgets),
       importBatches: normalizeImportBatches(state.importBatches),
       subscriptionPrefs: normalizeSubscriptionPrefs(state.subscriptionPrefs),
       privacyMode: Boolean(state.privacyMode),
@@ -161,6 +164,11 @@ export function normalizeStateFields(rawState: Partial<LedgerState>): LedgerStat
     },
     LEGACY_ROOT_KEYS,
   );
+}
+
+function budgetsField(raw: unknown): { categoryBudgets?: CategoryBudget[] } {
+  const budgets = normalizeCategoryBudgets(raw);
+  return budgets ? { categoryBudgets: budgets } : {};
 }
 
 function normalizeKnownCreditScore(raw: unknown): { knownCreditScore?: KnownCreditScore } {
