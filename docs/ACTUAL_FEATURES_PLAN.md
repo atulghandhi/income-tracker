@@ -1,7 +1,7 @@
 # Features from Actual Budget: master plan
 
 Branch: `claude/actual-features`, built on `claude/planned-vs-actual-money`.
-Status: **in progress** (steps 1–5 of §8 built) · Written 2026-11-28.
+Status: **in progress** (steps 1–6 of §8 built) · Written 2026-11-28.
 
 Actual Budget (github.com/actualbudget/actual, MIT, "Copyright James Long") has several features The
 Income Tracker lacks. This plan says which ones we take, how each fits the app as it is today, how
@@ -182,6 +182,14 @@ net-worth outlook gives one line; this gives the spread.
   spending), _What you hold_ (pots from Accounts, read-only with a link), _Assumptions_ (return
   preset, inflation, runs). The crossover date sits under the chart. Everything advanced (historical
   block bootstrap, tax bands, withdrawal rules) is behind "More assumptions".
+- **As built.** `src/monteCarlo/simulation.ts` (the engine, with Actual's 150 tests passing in
+  `tests/monteCarloActual.spec.ts`), `settings.ts` (saved answers, kept apart so loading a ledger
+  never loads the engine), `fromLedger.ts`, `forecast.worker.ts` and `useForecast.ts`;
+  `src/ForecastView.tsx` is the page. Defaults: State Pension £12,548 from 67 in the UK (2026/27 full
+  rate), Social Security 0 in the US until typed; pensions open at 57, LISA at 60, US retirement
+  accounts at 60 (59½ rounded); pensions taxed 15% on the way out. Withdrawal rules and tax bands are
+  not offered yet; "More assumptions" switches to historical returns. Forecast is never pinned
+  automatically, even for someone with data on a new device.
 - **Discovery.** Suggested in "More tools" once a pension, retirement or investment account exists;
   the Retirement widget gets a "See the range" link.
 - **Tests.** `tests/monteCarlo.spec.ts` (seeded random): deterministic result for a fixed seed,

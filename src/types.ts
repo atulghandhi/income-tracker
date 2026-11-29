@@ -504,6 +504,9 @@ export type LedgerState = {
   // its scale (Experian in the UK, FICO in the US) so a change of country never misreads it.
   knownCreditScore?: KnownCreditScore;
   lastSavedAt: string;
+  // The Forecast tool's answers (age, retirement, State Pension…). Absent until the person changes
+  // one; see src/monteCarlo/fromLedger.ts.
+  forecast?: import("./monteCarlo/settings").ForecastSettings;
 };
 
 export type KnownCreditScore = { score: number; scale: "Experian" | "FICO"; updatedAt: string };

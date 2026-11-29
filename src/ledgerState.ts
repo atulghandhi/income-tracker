@@ -7,6 +7,7 @@
 // would erase them for everyone.
 
 import { normalizeConditions } from "./ruleConditions";
+import { normalizeForecastSettings } from "./monteCarlo/settings";
 import { normalizeCategoryBudgets } from "./categoryBudgets";
 import { syncLinkedGoals, linkSavingsTransfers } from "./accountLinks";
 import { assignMissingAccounts, distinctAccountColors, isoToday } from "./accountFlow";
@@ -158,6 +159,7 @@ export function normalizeStateFields(rawState: Partial<LedgerState>): LedgerStat
       ...(state.sidebar ? { sidebar: normalizeSidebarChoice(state.sidebar) } : {}),
       // v9 → v10: ledgers saved before the Allocate page existed start on the default plan.
       allocation: keepExtras(state.allocation, normalizeAllocationSettings(state.allocation)),
+      ...forecastField(state.forecast),
       // The Insights widgets' own data (looks, dismissed warnings, notes, to-dos).
       insights: keepExtras(state.insights, normalizeInsightsState(state.insights)),
       ...normalizeKnownCreditScore(state.knownCreditScore),
@@ -478,4 +480,10 @@ export function ledgerSummary(state: LedgerState): { months: number; transaction
     }
   }
   return { months, transactions };
+}
+
+// Forecast settings stay absent until the person sets one, so older ledgers are unchanged.
+function forecastField(raw: unknown): { forecast?: LedgerState["forecast"] } {
+  const forecast = normalizeForecastSettings(raw);
+  return forecast ? { forecast } : {};
 }

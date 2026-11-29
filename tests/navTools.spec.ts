@@ -4,6 +4,7 @@ import { canHide, initialPinned, normalizeSidebarChoice, toolSuggestions, unseen
 test.describe("Sidebar tools", () => {
   test("a fresh start gets the short sidebar; someone with data keeps every tool", () => {
     expect(initialPinned(false)).toEqual([]);
+    // A tool added later (Forecast) is never pinned for them: it waits under More tools.
     expect(initialPinned(true)).toEqual(["goals", "pay", "allocate"]);
   });
 
@@ -17,6 +18,9 @@ test.describe("Sidebar tools", () => {
     // Pay & tax stops being suggested once a salary is entered there, Goals once a goal exists.
     expect(toolSuggestions({ ...none, hasIncome: true, salaryEntered: true }).pay).toBeUndefined();
     expect(toolSuggestions({ ...none, monthlySurplus: 300, hasGoals: true }).goals).toBeUndefined();
+    // Forecast once there is a pension or investment to play out.
+    expect(toolSuggestions({ ...none, investmentCount: 1 }).forecast).toBe("You have a pension or investment");
+    expect(toolSuggestions({ ...none, investmentCount: 3 }).forecast).toBe("You have pensions or investments");
   });
 
   test("the badge counts only unseen suggestions for tools not yet in the sidebar", () => {

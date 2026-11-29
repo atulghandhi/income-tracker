@@ -8,9 +8,9 @@ import type { AppView } from "./routes";
 // do without. What's in the sidebar is saved in the ledger, so it syncs with the account, and in
 // localStorage; which suggestions have been seen stays per-device.
 
-export type ToolView = Extract<AppView, "pay" | "allocate" | "goals">;
+export type ToolView = Extract<AppView, "pay" | "allocate" | "goals" | "forecast">;
 
-export const TOOL_VIEWS: ToolView[] = ["goals", "pay", "allocate"];
+export const TOOL_VIEWS: ToolView[] = ["goals", "pay", "allocate", "forecast"];
 
 export function isToolView(view: AppView): view is ToolView {
   return (TOOL_VIEWS as AppView[]).includes(view);
@@ -84,10 +84,13 @@ export function writeNavTools(prefs: NavToolsPrefs) {
   }
 }
 
-// Someone who already has data has been using the full sidebar, so they keep every tool; only a
-// fresh start gets the short one.
+// Someone who already has data has been using the full sidebar, so they keep the tools it had;
+// only a fresh start gets the short one. Tools added later (Forecast) were never in their sidebar,
+// so they wait under More tools until chosen or suggested (docs/ACTUAL_FEATURES_PLAN.md §5).
+const ORIGINAL_TOOLS: ToolView[] = ["goals", "pay", "allocate"];
+
 export function initialPinned(hasData: boolean): ToolView[] {
-  return hasData ? [...TOOL_VIEWS] : [];
+  return hasData ? [...ORIGINAL_TOOLS] : [];
 }
 
 export type ToolSuggestionInputs = {
@@ -96,6 +99,8 @@ export type ToolSuggestionInputs = {
   debtCount: number;
   monthlySurplus: number;
   hasGoals: boolean;
+  // Pensions, ISAs, 401(k)s and other investments in net worth (the Forecast tool's pots).
+  investmentCount?: number;
 };
 
 // Why a tool fits this user right now, or null when nothing in their data points to it.
@@ -104,6 +109,7 @@ export function toolSuggestions(inputs: ToolSuggestionInputs): Partial<Record<To
   if (inputs.hasIncome && !inputs.salaryEntered) out.pay = "You've added income";
   if (inputs.debtCount > 0) out.allocate = inputs.debtCount === 1 ? "You have a debt" : `You have ${inputs.debtCount} debts`;
   if (inputs.monthlySurplus > 0 && !inputs.hasGoals) out.goals = "You have money left over each month";
+  if ((inputs.investmentCount ?? 0) > 0) out.forecast = inputs.investmentCount === 1 ? "You have a pension or investment" : "You have pensions or investments";
   return out;
 }
 

@@ -92,6 +92,14 @@ pensions could pay the regular spending at a 4% withdrawal rate in today's money
 money** (`src/ageOfMoney.ts`), how many days old the money being spent is. Statements in
 **CAMT.053** XML (Irish and EU banks) import through the same review (`src/camt.ts`).
 
+Settings → **Category rules** can match on more than the bank text: name, amount (over, under,
+between, about), account and day of the month, joined by all or any, with an optional rename
+(`src/ruleConditions.ts`, `src/RuleEditor.tsx`).
+
+**Forecast** (a tool under More tools, suggested once a pension or investment exists) plays out a
+thousand futures for those accounts with Actual Budget's Monte Carlo engine (`src/monteCarlo/`), in
+a Web Worker, and says in how many of ten the money lasts.
+
 These follow features of [Actual Budget](https://github.com/actualbudget/actual) (MIT); see
 `THIRD_PARTY_NOTICES.md` and the plan for the rest in `docs/ACTUAL_FEATURES_PLAN.md`.
 

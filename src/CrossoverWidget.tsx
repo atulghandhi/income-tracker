@@ -17,6 +17,8 @@ type CrossoverWidgetProps = {
   privacy: boolean;
   t: (text: string) => string;
   onOpenAccounts: () => void;
+  // Opens the Forecast tool, which shows the range of futures rather than one line.
+  onOpenForecast?: () => void;
 };
 
 export function CrossoverWidget({
@@ -29,6 +31,7 @@ export function CrossoverWidget({
   privacy,
   t,
   onOpenAccounts,
+  onOpenForecast,
 }: CrossoverWidgetProps) {
   const hint = (
     <InfoHint
@@ -87,6 +90,11 @@ export function CrossoverWidget({
           </>
         )}
       </p>
+      {onOpenForecast && (
+        <button className="linkButton futureLink" type="button" onClick={onOpenForecast}>
+          See the range of futures
+        </button>
+      )}
     </article>
   );
 }

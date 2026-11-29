@@ -80,7 +80,7 @@
       ]
     },
     {
-      "source": "/:view(dashboard|ledger|accounts|pay|goals|subscriptions|allocate|settings)",
+      "source": "/:view(dashboard|ledger|accounts|pay|goals|subscriptions|allocate|forecast|settings)",
       "headers": [
         {
           "key": "X-Robots-Tag",
@@ -100,7 +100,7 @@
   ],
   "rewrites": [
     {
-      "source": "/:view(dashboard|ledger|accounts|pay|goals|subscriptions|allocate|settings)",
+      "source": "/:view(dashboard|ledger|accounts|pay|goals|subscriptions|allocate|forecast|settings)",
       "destination": "/app-shell/:view.html"
     }
   ],

@@ -1,9 +1,9 @@
 // Each app view has its own URL (/dashboard, /ledger, …) so a refresh or a shared link lands on
 // the same page instead of bouncing back to the dashboard.
 
-export type AppView = "dashboard" | "ledger" | "accounts" | "pay" | "goals" | "subscriptions" | "allocate" | "settings";
+export type AppView = "dashboard" | "ledger" | "accounts" | "pay" | "goals" | "subscriptions" | "allocate" | "forecast" | "settings";
 
-export const APP_VIEWS: AppView[] = ["dashboard", "ledger", "accounts", "pay", "goals", "subscriptions", "allocate", "settings"];
+export const APP_VIEWS: AppView[] = ["dashboard", "ledger", "accounts", "pay", "goals", "subscriptions", "allocate", "forecast", "settings"];
 
 export const DEFAULT_VIEW: AppView = "dashboard";
 
@@ -18,6 +18,7 @@ export const VIEW_META: Record<AppView, { title: string; description: string }> 
   goals: { title: "Goals", description: "Savings goals with the date you will reach each one." },
   subscriptions: { title: "Subscriptions", description: "Every recurring payment in one place, with price rises flagged." },
   allocate: { title: "Allocate", description: "Decide where this month's surplus goes." },
+  forecast: { title: "Forecast", description: "A thousand possible futures for your pensions and investments, and how many last." },
   settings: { title: "Settings", description: "Country, currency, sync, reminders and data export." },
 };
 

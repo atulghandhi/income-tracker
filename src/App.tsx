@@ -17,6 +17,7 @@ import {
   Clock3,
   AlertCircle,
   Calculator,
+  ChartSpline,
   Landmark,
   ArrowDown,
   ArrowUp,
@@ -240,6 +241,7 @@ import { AgeOfMoneyWidget } from "./AgeOfMoneyWidget";
 import { ageOfMoney } from "./ageOfMoney";
 import { CategoryBudgetPopover } from "./CategoryBudgetPopover";
 import { RuleEditor } from "./RuleEditor";
+import { ForecastView } from "./ForecastView";
 import { applyRuleToLedger, countRuleMatches, saveConditionRule, type RuleDraft } from "./ruleApply";
 import { describeRuleConditions } from "./ruleConditions";
 import { CrossoverWidget } from "./CrossoverWidget";
@@ -482,6 +484,22 @@ const TUTORIALS_GB: Record<AppView, PageTutorial> = {
       },
     ],
   },
+  forecast: {
+    title: "Will your money last?",
+    badge: "Forecast",
+    steps: [
+      {
+        heading: "",
+        bullets: [
+          "Your pensions, ISAs and investments from Accounts are played out a thousand times, each with different returns and inflation.",
+          "The headline says in how many of ten futures your money lasts to the age you choose. The shaded band is the middle 80% of futures; the line is a typical one.",
+          "Change when you stop work, what you'll spend and your State Pension, and the answer updates.",
+          "Pensions only open from 57, so the forecast won't draw on them before then.",
+          "An estimate in today's money, not advice. Returns are assumptions; More assumptions lets you replay real market history instead.",
+        ],
+      },
+    ],
+  },
   subscriptions: {
     title: "Everything you pay for repeatedly",
     badge: "Subscriptions",
@@ -623,6 +641,22 @@ const TUTORIALS_US: Record<AppView, PageTutorial> = {
           "Charts compare every strategy against paying minimums only: interest, debt-free date, payments and card utilization.",
           "Choose where savings go too — highest safe APY, highest expected return, tax-advantaged accounts or your goals.",
           "Illustrations from your figures, not advice — free credit counseling is linked at the bottom.",
+        ],
+      },
+    ],
+  },
+  forecast: {
+    title: "Will your money last?",
+    badge: "Forecast",
+    steps: [
+      {
+        heading: "",
+        bullets: [
+          "Your pensions, 401(k)s, IRAs and investments from Accounts are played out a thousand times, each with different returns and inflation.",
+          "The headline says in how many of ten futures your money lasts to the age you choose. The shaded band is the middle 80% of futures; the line is a typical one.",
+          "Change when you stop work, what you'll spend and your Social Security, and the answer updates.",
+          "401(k)s and IRAs only open from 59½, so the forecast won't draw on them before then.",
+          "An estimate in today's money, not advice. Returns are assumptions; More assumptions lets you replay real market history instead.",
         ],
       },
     ],
@@ -1395,6 +1429,7 @@ function App() {
         debtCount: ledger.accounts.filter((account) => isDebtClass(account) && account.balance > 0).length,
         monthlySurplus: projection.monthlySurplus,
         hasGoals: ledger.goals.length > 0,
+        investmentCount: ledger.accounts.filter(isInvestable).length,
       }),
     [setupProgress.income, setupProgress.pay, ledger.accounts, projection.monthlySurplus, ledger.goals.length],
   );
@@ -4139,6 +4174,7 @@ function App() {
             privacy={ledger.privacyMode}
             t={t}
             onOpenAccounts={() => setActiveView("accounts")}
+            onOpenForecast={() => setActiveView("forecast")}
           />
         );
       }
@@ -4294,6 +4330,7 @@ function App() {
       blurb: region === "US" ? "Gross salary to take-home after federal, state and FICA" : "Gross salary to take-home after tax, NI and student loan",
     },
     allocate: { id: "allocate", label: "Allocate", icon: <Coins size={20} />, blurb: "Plan the fastest way to pay off debt and where spare money goes" },
+    forecast: { id: "forecast", label: "Forecast", icon: <ChartSpline size={20} />, blurb: "See how many possible futures your pensions and investments last" },
     goals: { id: "goals", label: "Goals", icon: <Target size={20} />, blurb: "Save towards things you want and see when you'll get there" },
   };
   const hiddenViews = toolPrefs.hidden ?? [];
@@ -5869,6 +5906,30 @@ function App() {
               onReorderGoal={reorderGoal}
               onSurplusOverride={(v) => updateLedger((c) => ({ ...c, goalPlannerSurplus: v }))}
               onHorizonChange={(h) => updateLedger((c) => ({ ...c, goalsHorizonMonths: h }))}
+            />
+          )}
+
+          {activeView === "forecast" && (
+            <ForecastView
+              accounts={effectiveAccounts}
+              region={region}
+              settings={ledger.forecast}
+              monthlySpending={projection.recurringMonthlyExpenses}
+              crossoverLabel={(() => {
+                const crossing = projectCrossover({
+                  accounts: effectiveAccounts,
+                  monthlyExpenses: projection.recurringMonthlyExpenses,
+                  assumedReturn: ledger.assumedInvestmentReturn,
+                  startMonth: getMonthKey(),
+                });
+                return crossing.monthKey && crossing.monthIndex ? formatMonth(crossing.monthKey) : null;
+              })()}
+              formatter={moneyFormatter}
+              symbol={currencySymbol}
+              privacy={ledger.privacyMode}
+              t={t}
+              onChange={(patch) => updateLedger((current) => ({ ...current, forecast: { ...current.forecast, ...patch } }))}
+              onOpenAccounts={() => setActiveView("accounts")}
             />
           )}
 

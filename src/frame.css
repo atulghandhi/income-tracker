@@ -2224,3 +2224,280 @@ body.hasFloatingDone .widgetGrid.isEditing {
     flex: 1 1 45%;
   }
 }
+
+/* ── Forecast tool (docs/ACTUAL_FEATURES_PLAN.md, F6) ───────────────────────────────────────── */
+
+.futureLink {
+  justify-self: start;
+  font-size: 12.5px;
+}
+
+.forecastHero {
+  display: grid;
+  gap: 12px;
+}
+
+.forecastHeadline {
+  display: grid;
+  gap: 4px;
+}
+
+.forecastHeadline strong {
+  font-size: 22px;
+  font-weight: 680;
+  line-height: 1.25;
+  letter-spacing: 0;
+}
+
+.forecastHero.good .forecastHeadline strong {
+  color: var(--mint);
+}
+
+.forecastHero.warning .forecastHeadline strong {
+  color: var(--amber);
+}
+
+.forecastHero.danger .forecastHeadline strong {
+  color: var(--red);
+}
+
+.forecastHeadline span,
+.forecastReadout,
+.forecastNote {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.forecastReadout b,
+.forecastNote b {
+  color: var(--ink);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecastError {
+  color: var(--red) !important;
+}
+
+.forecastChart {
+  width: 100%;
+  height: auto;
+  max-height: 260px;
+  overflow: visible;
+  cursor: crosshair;
+}
+
+.forecastBand {
+  fill: rgba(var(--mint-rgb), 0.16);
+}
+
+.forecastMedian {
+  fill: none;
+  stroke: var(--mint);
+  stroke-width: 2.25;
+  stroke-linejoin: round;
+}
+
+.forecastRetire line {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+.forecastRetire text {
+  fill: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.forecastCards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.forecastCard {
+  display: grid;
+  gap: 12px;
+}
+
+.forecastFields {
+  display: grid;
+  gap: 10px;
+}
+
+.forecastField {
+  display: grid;
+  gap: 4px;
+}
+
+.forecastField > span:first-child {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.forecastField small {
+  color: var(--faint);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.forecastInput {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.forecastInput:focus-within,
+.forecastSelect:focus {
+  outline: none;
+  border-color: rgba(var(--mint-rgb), 0.6);
+  box-shadow: 0 0 0 3px rgba(var(--mint-rgb), 0.14);
+}
+
+.forecastInput i,
+.forecastInput em {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-style: normal;
+}
+
+.forecastInput input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecastSelect {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.forecastPots {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.forecastPots li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.forecastPots li > span {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.forecastPots b {
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecastPots small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.forecastRisk {
+  display: grid;
+  gap: 6px;
+}
+
+.forecastRisk button {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.forecastRisk button strong {
+  font-size: 13.5px;
+}
+
+.forecastRisk button span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.forecastRisk button.selected {
+  border-color: rgba(var(--mint-rgb), 0.6);
+  background: rgba(var(--mint-rgb), 0.08);
+}
+
+.forecastMore {
+  display: grid;
+  gap: 8px;
+}
+
+.forecastMore summary {
+  color: var(--mint);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.forecastMore[open] {
+  gap: 8px;
+}
+
+@media (max-width: 1100px) {
+  .forecastCards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .forecastCards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .forecastHeadline strong {
+    font-size: 19px;
+  }
+}
+
+.contentCanvas .forecastView .forecastField .forecastInput input {
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
