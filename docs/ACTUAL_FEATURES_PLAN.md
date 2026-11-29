@@ -1,7 +1,7 @@
 # Features from Actual Budget: master plan
 
 Branch: `claude/actual-features`, built on `claude/planned-vs-actual-money`.
-Status: **in progress** (steps 1–6 of §8 built) · Written 2026-11-28.
+Status: **in progress** (steps 1–7 of §8 built) · Written 2026-11-28.
 
 Actual Budget (github.com/actualbudget/actual, MIT, "Copyright James Long") has several features The
 Income Tracker lacks. This plan says which ones we take, how each fits the app as it is today, how
@@ -251,6 +251,12 @@ that already exist:
   anyone with a retirement or investment account; "CAMT import" only for IE and EUR ledgers.
 - `src/features.ts` is the registry: `{ id, since, appliesTo(state), whatsNew, checklist?, tool? }`.
   The card, checklist and suggestions all read it, so adding a feature is one entry.
+- **As built.** `src/features.ts` (registry, device markers), `src/WhatsNewCard.tsx`,
+  `src/WhatsNewSetting.tsx`. A device counts as an existing user when it first opens the app with
+  data already there (`it_first_seen`); the dev `?sample=` never marks it. The card waits while
+  widget suggestions show, so there is one new prompt at a time. Show me spotlights with a short
+  mint ring rather than the tour overlay. Sample data has two budgets sized from last month; the
+  split and tag arrive with F8.
 
 ## 5. Avoiding overwhelm
 

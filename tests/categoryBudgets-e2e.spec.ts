@@ -14,12 +14,27 @@ test.beforeEach(async ({ page }) => {
   await page.addStyleTag({
     content: "*, *::before, *::after { animation: none !important; transition: none !important; }",
   });
+  await clearBudget(page, "Food");
+});
+
+test("the sample shows budgets working", async ({ page }) => {
+  await page.goto("/ledger?sample=uk");
+  await expect(page.locator(".expenseGroup").getByRole("meter").first()).toBeVisible();
 });
 
 const folder = (page: Page, name: string) =>
   page
     .locator(".expenseGroup")
     .filter({ has: page.locator(`input.categoryNameInput[value="${name}"]`) });
+
+// The sample ships with budgets on its two biggest everyday categories; these tests start Food
+// from none.
+async function clearBudget(page: Page, name: string) {
+  if (!(await folder(page, name).getByRole("meter").count())) return;
+  const dialog = await openBudget(page, name);
+  await dialog.getByRole("button", { name: "Remove budget" }).click();
+  await expect(folder(page, name).getByRole("meter")).toHaveCount(0);
+}
 
 async function openBudget(page: Page, name: string) {
   const header = folder(page, name).locator(".expenseGroupHeader");

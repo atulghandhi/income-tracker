@@ -2501,3 +2501,95 @@ body.hasFloatingDone .widgetGrid.isEditing {
   background: transparent;
   box-shadow: none;
 }
+
+/* ── What's new card and Show me spotlight (docs/ACTUAL_FEATURES_PLAN.md §4) ────────────────── */
+
+.whatsNew {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  border: 1px solid rgba(var(--mint-rgb), 0.3);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.whatsNewHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--mint);
+}
+
+.whatsNewHead strong {
+  flex: 1;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.whatsNew ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.whatsNew li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.whatsNew li > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.whatsNew li strong {
+  font-size: 13.5px;
+}
+
+.whatsNew li span {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.whatsNew li .linkButton {
+  flex-shrink: 0;
+  font-size: 13px;
+}
+
+.featureSpotlight {
+  border-radius: var(--radius-lg);
+  animation: featureSpotlight 2.4s ease-out 1;
+}
+
+@keyframes featureSpotlight {
+  0%,
+  60% {
+    box-shadow: 0 0 0 4px rgba(var(--mint-rgb), 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 4px rgba(var(--mint-rgb), 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .featureSpotlight {
+    animation: none;
+    box-shadow: 0 0 0 3px rgba(var(--mint-rgb), 0.45);
+  }
+}
+
+@media (max-width: 680px) {
+  .whatsNew li {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+}

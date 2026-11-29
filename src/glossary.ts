@@ -11,4 +11,5 @@ export const FINANCIAL_GLOSSARY: Record<string, string> = {
   "Carry over": "Moving what is left of a budget (or the amount overspent) into the next month's budget for the same category.",
   Crossover: "The point where what your investments could pay each year, at a sustainable withdrawal rate such as 4%, covers your regular spending.",
   "Age of money": "How many days, on average, the money you spend has been with you. Over 30 days means you are living on last month's income.",
+  Percentile: "Where a result sits among all the futures played out. The 10th percentile is lower than 90% of them; the 50th (the median) is the typical one.",
 };

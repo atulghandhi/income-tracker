@@ -242,6 +242,21 @@ import { ageOfMoney } from "./ageOfMoney";
 import { CategoryBudgetPopover } from "./CategoryBudgetPopover";
 import { RuleEditor } from "./RuleEditor";
 import { ForecastView } from "./ForecastView";
+import { WhatsNewCard } from "./WhatsNewCard";
+import { WhatsNewSetting } from "./WhatsNewSetting";
+import {
+  biggestCategory,
+  featureChecklistItems,
+  markFeaturesSeen,
+  readFirstSeen,
+  readForecastOpened,
+  readSeenFeatures,
+  readWhatsNewOff,
+  whatsNewFeatures,
+  writeForecastOpened,
+  writeWhatsNewOff,
+  type FeatureId,
+} from "./features";
 import { applyRuleToLedger, countRuleMatches, saveConditionRule, type RuleDraft } from "./ruleApply";
 import { describeRuleConditions } from "./ruleConditions";
 import { CrossoverWidget } from "./CrossoverWidget";
@@ -1490,6 +1505,56 @@ function App() {
   // Widgets the ledger's data now supports, offered on the dashboard until added or dismissed.
   const [dismissedRecs, setDismissedRecs] = useState<string[]>(readDismissedRecs);
   const [widgetRecsRetired, setWidgetRecsRetired] = useState(() => readFlag(WIDGET_RECS_SEEN_KEY));
+  // What's new (features.ts): when this device started, which lines were seen, and the switch.
+  const [firstSeen, setFirstSeen] = useState<string | null>(null);
+  const [whatsNewSeen, setWhatsNewSeen] = useState<FeatureId[]>(readSeenFeatures);
+  const [whatsNewOff, setWhatsNewOff] = useState(readWhatsNewOff);
+  const [forecastOpened, setForecastOpened] = useState(readForecastOpened);
+  useEffect(() => {
+    if (!hydrated || firstSeen) return;
+    // The dev sample is a demo, not news; it never marks this device.
+    setFirstSeen(DEV_SAMPLE_COUNTRY ? isoToday() : readFirstSeen(setupProgress.income || setupProgress.expenses, isoToday()));
+  }, [hydrated]);
+  useEffect(() => {
+    if (activeView !== "forecast" || forecastOpened) return;
+    writeForecastOpened();
+    setForecastOpened(true);
+  }, [activeView]);
+  const featureContext = { state: ledger, region };
+  const whatsNew = firstSeen && !whatsNewOff ? whatsNewFeatures(featureContext, firstSeen, whatsNewSeen) : [];
+
+  // "Show me": go to the feature's page and light it up for a moment.
+  function spotlight(selector: string | undefined) {
+    if (!selector) return;
+    window.setTimeout(() => {
+      const target = document.querySelector<HTMLElement>(selector);
+      if (!target) return;
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      target.classList.add("featureSpotlight");
+      window.setTimeout(() => target.classList.remove("featureSpotlight"), 2600);
+    }, 120);
+  }
+
+  function seeWhatsNew(ids: FeatureId[]) {
+    markFeaturesSeen(ids);
+    setWhatsNewSeen((current) => Array.from(new Set([...current, ...ids])));
+  }
+
+  // Checklist: open the budget for the month's biggest category, from its folder.
+  function startBiggestBudget() {
+    setActiveView("ledger");
+    const category = biggestCategory(ledger, ledger.selectedMonth);
+    window.setTimeout(() => {
+      const header = category
+        ? document.querySelector<HTMLInputElement>(`.expenseGroup input.categoryNameInput[value="${CSS.escape(category)}"]`)?.closest<HTMLElement>(".expenseGroupHeader")
+        : null;
+      const button = header?.querySelector<HTMLElement>(".categoryBudgetButton");
+      if (category && button) {
+        header!.scrollIntoView({ behavior: "smooth", block: "center" });
+        openBudgetEditor(category, button);
+      } else spotlight(".panel.expense");
+    }, 150);
+  }
   const widgetRecsCheckedRef = useRef(false);
   const widgetRecs = useMemo(() => {
     const onPage = new Set(dashboardLayout.widgets.map((widget) => widget.id));
@@ -4994,11 +5059,33 @@ function App() {
                       done: setupProgress.imported,
                       action: () => csvInputRef.current?.click(),
                     },
+                    // Late items that appear once they make sense (features.ts).
+                    ...featureChecklistItems(featureContext, forecastOpened).map((item) => ({
+                      ...item,
+                      action: item.id === "budget" ? startBiggestBudget : () => setActiveView("forecast"),
+                    })),
                   ]}
                   onRestartSetup={() => setOnboardingOpen(true)}
                   onDismiss={() => {
                     writeFlag(GETTING_STARTED_KEY);
                     setChecklistDismissed(true);
+                  }}
+                />
+              )}
+
+              {/* One new prompt at a time: What's new waits while widget suggestions are showing. */}
+              {whatsNew.length > 0 && layoutEditing !== "dashboard" && (widgetRecsRetired || widgetRecs.length === 0) && (
+                <WhatsNewCard
+                  features={whatsNew}
+                  onShow={(feature) => {
+                    seeWhatsNew([feature.id]);
+                    track("whats_new", { action: "show", id: feature.id });
+                    setActiveView(feature.whatsNew.view);
+                    spotlight(feature.whatsNew.target);
+                  }}
+                  onDismiss={() => {
+                    seeWhatsNew(whatsNew.map((feature) => feature.id));
+                    track("whats_new", { action: "dismiss" });
                   }}
                 />
               )}
@@ -6090,6 +6177,13 @@ function App() {
               <div className="settingsRow">
                 <div className="settingsStack">
                   <PlanSettingsPanel autoConfirm={Boolean(ledger.autoConfirmPlans)} onChange={setAutoConfirmPlans} />
+                  <WhatsNewSetting
+                    on={!whatsNewOff}
+                    onChange={(on) => {
+                      writeWhatsNewOff(!on);
+                      setWhatsNewOff(!on);
+                    }}
+                  />
                   <MonthlyReminderPanel
                     bankSlug={bankSlug}
                     onBankChange={setBankSlug}

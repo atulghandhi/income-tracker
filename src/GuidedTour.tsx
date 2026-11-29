@@ -18,6 +18,13 @@ const CHAPTERS: Record<string, Step[]> = {
     { heading: "Import a bank statement", bullets: ["In Import data, choose a CSV, OFX, QIF, CAMT (XML) or PDF statement.", "Check the preview, dates and amounts before accepting it. A scanned PDF may need its rows pasted instead."] },
     { heading: "Review before adding", bullets: ["Use the import review to correct columns and categories.", "Check possible duplicates so a transaction you already have is not added twice."] },
   ],
+  ledger: [
+    { heading: "Give a category a budget", bullets: ["Hover a spending category and choose the piggy bank to set a monthly limit.", "A thin bar under it fills as you spend; planned payments show hatched. It turns amber near the limit and red over it."], target: ".panel.expense" },
+  ],
+  forecast: [
+    { heading: "Read the range", bullets: ["The line is a typical future; the shaded band holds eight in ten of them.", "Hover the chart to read any age. Everything is in today's money."], target: ".forecastChart" },
+    { heading: "Try a change", bullets: ["Stop work later, spend a little less, or add your State Pension or Social Security, and the answer updates.", "More assumptions replays real market history instead of random returns."], target: ".forecastCards" },
+  ],
   allocate: [
     { heading: "Compare your choices", bullets: ["Avalanche pays the highest interest rate first. Snowball pays the smallest balance first.", "Compare the interest and the debt-free date before choosing; both are estimates from your figures."] },
   ],
