@@ -2338,6 +2338,7 @@ function App() {
       if (origin) origin.style.viewTransitionName = "";
       flushSync(update);
     });
+    transition.ready.catch(() => {});
     transition.finished.finally(() => {
       if (origin) origin.style.viewTransitionName = "";
     });
@@ -2369,6 +2370,7 @@ function App() {
       flushSync(() => setPeek(null));
       origin.style.viewTransitionName = "peek";
     });
+    transition.ready.catch(() => {});
     transition.finished.finally(() => {
       origin.style.viewTransitionName = "";
       trigger?.focus();

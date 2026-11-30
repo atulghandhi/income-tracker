@@ -178,6 +178,10 @@ export function installErrorTracking() {
     const text = raw instanceof Error ? `${raw.name}: ${raw.message}` : String(raw ?? "");
     // Browser extensions, cross-origin scripts and a benign layout warning are not ours.
     if (!text || text === "Script error." || /ResizeObserver loop/.test(text)) return;
+    // Browser extensions throw into the page too (Safari's "No Listener: tabs:…", anything whose
+    // stack runs through an extension's own files): not ours to fix, so not ours to report.
+    const stack = raw instanceof Error ? raw.stack ?? "" : "";
+    if (/^Error: No Listener: tabs:/.test(text) || /(chrome|moz|safari-web)-extension:\/\//.test(stack)) return;
     if (filename && !filename.startsWith(location.origin)) return;
     const message = scrubErrorMessage(text);
     if (seen.has(message) || seen.size >= 5) return;
