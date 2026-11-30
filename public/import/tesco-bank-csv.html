@@ -612,12 +612,20 @@ window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments)};
   var PH_KEY="",PH_HOST="https://us.i.posthog.com",UI="2026-11-frame";
   var dnt=typeof navigator!=="undefined"&&navigator.doNotTrack==="1";
   function id(){try{var k="it_analytics_id",v=localStorage.getItem(k);if(!v){v="anon-"+(window.crypto&&crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2));localStorage.setItem(k,v);}return v;}catch(e){return "anon-ephemeral";}}
-  function ctx(){var o={};try{o.$raw_user_agent=navigator.userAgent;o.$current_url=location.origin+location.pathname;o.$pathname=location.pathname;o.$host=location.host;o.section=location.pathname.split("/")[1].replace(/\.html$/,"")||"home";var q=new URLSearchParams(location.search);["utm_source","utm_medium","utm_campaign"].forEach(function(k){var v=q.get(k);if(v)o[k]=v.slice(0,80);});if(document.referrer){var r=new URL(document.referrer);if(r.host!==location.host)o.$referring_domain=r.host;}}catch(e){}return o;}
+  // Same session rules and storage key as src/analytics.ts, so a guide then the app is one visit.
+  function uuid7(t){var h=t.toString(16);while(h.length<12)h="0"+h;var r=new Uint8Array(10);crypto.getRandomValues(r);r[0]=(r[0]&15)|112;r[2]=(r[2]&63)|128;var x="";for(var i=0;i<10;i++)x+=(r[i]<16?"0":"")+r[i].toString(16);return h.slice(0,8)+"-"+h.slice(8,12)+"-"+x.slice(0,4)+"-"+x.slice(4,8)+"-"+x.slice(8,20);}
+  var memSid;
+  function sid(){var n=Date.now();try{var k="it_ph_session",s=JSON.parse(localStorage.getItem(k)||"null");if(s&&n-s.last<18e5&&n-s.start<864e5)s.last=n;else s={id:uuid7(n),start:n,last:n};localStorage.setItem(k,JSON.stringify(s));return s.id;}catch(e){return memSid||(memSid=uuid7(n));}}
+  function dev(u){var ios=/iPhone|iPad|iPod/.test(u);return{$browser:/Edg(e|A|iOS)?\//.test(u)?"Microsoft Edge":/OPR\/|Opera/.test(u)?"Opera":/SamsungBrowser/.test(u)?"Samsung Internet":/FxiOS/.test(u)?"Firefox iOS":/Firefox\//.test(u)?"Firefox":/CriOS/.test(u)?"Chrome iOS":/Chrome\//.test(u)?"Chrome":ios?"Mobile Safari":/Safari\//.test(u)?"Safari":"Other",$os:ios?"iOS":/Android/.test(u)?"Android":/Windows/.test(u)?"Windows":/CrOS/.test(u)?"Chrome OS":/Mac OS X/.test(u)?"Mac OS X":/Linux/.test(u)?"Linux":"Other",$device_type:/iPad|Tablet/.test(u)||(/Android/.test(u)&&!/Mobile/.test(u))?"Tablet":/Mobi|iPhone|iPod|Android/.test(u)?"Mobile":"Desktop"};}
+  function ctx(){var o={};try{o.$raw_user_agent=navigator.userAgent;Object.assign(o,dev(navigator.userAgent));o.$session_id=sid();o.$current_url=location.origin+location.pathname;o.$pathname=location.pathname;o.$host=location.host;o.section=location.pathname.split("/")[1].replace(/\.html$/,"")||"home";var q=new URLSearchParams(location.search);["utm_source","utm_medium","utm_campaign"].forEach(function(k){var v=q.get(k);if(v)o[k]=v.slice(0,80);});o.$referrer="$direct";if(document.referrer){var r=new URL(document.referrer);o.$referrer=r.host===location.host?r.origin+r.pathname:r.origin;if(r.host!==location.host)o.$referring_domain=r.host;}}catch(e){}return o;}
+  function ph(name,props){
+    if(!PH_KEY||dnt)return;
+    try{fetch(PH_HOST+"/capture/",{method:"POST",keepalive:true,headers:{"content-type":"application/json"},body:JSON.stringify({api_key:PH_KEY,event:name,distinct_id:id(),properties:Object.assign(ctx(),{app:"income-tracker-web",surface:"static",ui:UI},props),timestamp:new Date().toISOString()})}).catch(function(){});}catch(e){}
+  }
   function track(name,props){
     props=props||{};props.page=location.pathname;
     try{window.va("event",{name:name,data:props});}catch(e){}
-    if(!PH_KEY||dnt)return;
-    try{fetch(PH_HOST+"/capture/",{method:"POST",keepalive:true,headers:{"content-type":"application/json"},body:JSON.stringify({api_key:PH_KEY,event:name,distinct_id:id(),properties:Object.assign(ctx(),{app:"income-tracker-web",surface:"static",ui:UI},props),timestamp:new Date().toISOString()})}).catch(function(){});}catch(e){}
+    ph(name,props);
   }
   window.itTrack=track;
   // Uncaught errors on this page (same scrubbing and cap as src/analytics.ts).
@@ -632,7 +640,9 @@ window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments)};
   });
   // Which search engine or site sent the visitor: a name from a short list, never the URL or the query.
   function source(){try{var r=document.referrer;if(!r)return "direct";var h=new URL(r).hostname.replace(/^www\./,"");if(h===location.hostname.replace(/^www\./,""))return "internal";var m=/(bing|google|duckduckgo|yahoo|ecosia|brave|startpage|yandex|chatgpt|openai|perplexity|copilot|claude|gemini|reddit|facebook|moneysavingexpert)/.exec(h);return m?m[1]:"other";}catch(e){return "other";}}
-  if(PH_KEY&&!dnt)track("static_pageview",{source:source()});
+  // PostHog's standard page view (Web Analytics and the dashboards read it; PostHog only, Vercel
+  // already counts page views), plus static_pageview, which the SEO funnels are built on.
+  if(PH_KEY&&!dnt){ph("$pageview",{page:location.pathname});track("static_pageview",{source:source()});}
 })();
 </script>
 <script defer src="/_vercel/insights/script.js"></script>

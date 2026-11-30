@@ -12,6 +12,7 @@
 
 import { UI_VERSION } from "./uiVersion.mjs";
 import { scrubErrorMessage } from "./errorScrub";
+import { deviceProperties, uuidv7 } from "./analyticsContext";
 
 export { UI_VERSION };
 
@@ -70,6 +71,7 @@ export type AnalyticsEvent =
   | "landing_link" // { area: "nav"|"banks"|"resources"|"faq"|"privacy"|"footer"|..., dest } — a link to a static page
   | "landing_section_seen" // { section, region } — how far down the homepage people get, once per section per visit
   | "client_error" // { kind: "error"|"rejection", message, file, line } — an uncaught error in the browser (scrubbed)
+  | "$pageview" // {} — PostHog's standard page view, sent by installPageviewTracking()
 
 
 let identifiedUserId: string | null = null;
@@ -106,20 +108,76 @@ export function track(event: AnalyticsEvent, properties: Record<string, string |
   }
 }
 
+// Page views in the shape PostHog's own screens read (Web Analytics, the starter dashboard,
+// sessions): a `$pageview` on load and on every in-app navigation. The app moves between pages
+// with pushState/replaceState, so those are wrapped; a short delay folds the load-time "/" to
+// "/dashboard" rewrite into one view of the page the person actually lands on.
+let pageviewTrackingInstalled = false;
+let lastPageviewPath: string | null = null;
+export function installPageviewTracking() {
+  if (pageviewTrackingInstalled || typeof window === "undefined") return;
+  pageviewTrackingInstalled = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const schedule = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (location.pathname === lastPageviewPath) return;
+      lastPageviewPath = location.pathname;
+      track("$pageview");
+    }, 300);
+  };
+  for (const method of ["pushState", "replaceState"] as const) {
+    const original = history[method];
+    history[method] = function (this: History, ...args: Parameters<History["pushState"]>) {
+      const result = original.apply(this, args);
+      schedule();
+      return result;
+    };
+  }
+  window.addEventListener("popstate", schedule);
+  schedule();
+}
+
+// One visit = one `$session_id`, shared with the static pages (same storage key and rules) so
+// a guide → app journey is a single session. A new one starts after 30 minutes idle or 24 hours,
+// as posthog-js does. It must be a UUIDv7: PostHog reads the session start from it.
+const SESSION_KEY = "it_ph_session";
+const SESSION_IDLE_MS = 30 * 60 * 1000;
+const SESSION_MAX_MS = 24 * 60 * 60 * 1000;
+function sessionId(): string {
+  const now = Date.now();
+  try {
+    const saved = JSON.parse(localStorage.getItem(SESSION_KEY) || "null") as { id: string; start: number; last: number } | null;
+    const session =
+      saved && now - saved.last < SESSION_IDLE_MS && now - saved.start < SESSION_MAX_MS
+        ? { ...saved, last: now }
+        : { id: uuidv7(now), start: now, last: now };
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    return session.id;
+  } catch {
+    return ephemeralSession ??= uuidv7(now);
+  }
+}
+let ephemeralSession: string | undefined;
+
 // What PostHog needs to count a visit as a person rather than a script, and to split traffic
 // by page and source: the browser's user agent (without it every event was classed as
-// automation and dropped from bot-filtered views), the path (never the query or the fragment)
-// and where the visit came from (the referring site's domain only, plus utm_* tags).
+// automation and dropped from bot-filtered views), the session, the path (never the query or
+// the fragment) and where the visit came from (the referring site's origin only, plus utm_* tags).
 const UTM_KEY = "it_utm";
 function contextProperties(): Record<string, string> {
   const out: Record<string, string> = {};
   try {
     out.$raw_user_agent = navigator.userAgent;
+    Object.assign(out, deviceProperties(navigator.userAgent));
+    out.$session_id = sessionId();
     out.$current_url = `${location.origin}${location.pathname}`;
     out.$pathname = location.pathname;
     out.$host = location.host;
+    out.$referrer = "$direct";
     if (document.referrer) {
       const ref = new URL(document.referrer);
+      out.$referrer = ref.host === location.host ? `${ref.origin}${ref.pathname}` : ref.origin;
       if (ref.host !== location.host) out.$referring_domain = ref.host;
     }
     // First touch in this tab wins: the app rewrites its URL, so tags are kept for the visit.

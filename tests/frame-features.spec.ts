@@ -4,6 +4,7 @@ import { UI_VERSION } from "../src/uiVersion.mjs";
 import { buildIncomeGroups } from "../src/ledgerGroups";
 import { buildCsvExport } from "../src/finance";
 import { scrubErrorMessage } from "../src/errorScrub";
+import { deviceProperties, uuidv7 } from "../src/analyticsContext";
 import type { IncomeEntry, LedgerState } from "../src/types";
 
 // The frame-and-canvas release: drop-anywhere import, undo, the transaction peek and the
@@ -292,6 +293,33 @@ test.describe("Analytics context", () => {
     const html = readFileSync(new URL("../public/tools/budget-planner-uk.html", import.meta.url), "utf8");
     expect(html).toContain('track("client_error"');
     expect(html).toContain('addEventListener("unhandledrejection"');
+  });
+
+  test("static pages send PostHog's own page view, with the session shared with the app", () => {
+    const html = readFileSync(new URL("../public/guides/zero-based-budgeting-uk.html", import.meta.url), "utf8");
+    expect(html).toContain('ph("$pageview"');
+    expect(html).toContain('track("static_pageview"');
+    expect(html).toContain("o.$session_id=sid()");
+    expect(html).toContain('"it_ph_session"');
+  });
+
+  test("session ids are UUIDv7s that carry their start time", () => {
+    const now = Date.UTC(2026, 10, 30, 12);
+    const id = uuidv7(now);
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(parseInt(id.replace(/-/g, "").slice(0, 12), 16)).toBe(now);
+    expect(uuidv7(now)).not.toBe(id);
+  });
+
+  test("browser, OS and device class are named as PostHog names them", () => {
+    const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+    const android = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    const edge = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
+    const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15";
+    expect(deviceProperties(iphone)).toEqual({ $browser: "Mobile Safari", $os: "iOS", $device_type: "Mobile" });
+    expect(deviceProperties(android)).toEqual({ $browser: "Chrome", $os: "Android", $device_type: "Mobile" });
+    expect(deviceProperties(edge)).toEqual({ $browser: "Microsoft Edge", $os: "Windows", $device_type: "Desktop" });
+    expect(deviceProperties(mac)).toEqual({ $browser: "Safari", $os: "Mac OS X", $device_type: "Desktop" });
   });
 
   test("error messages lose emails, quoted values and numbers before they are sent", () => {
