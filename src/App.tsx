@@ -777,7 +777,11 @@ const initialAccountDraft: AccountDraft = {
 
 function App() {
   // A deep link straight into an app page (/accounts) skips the marketing landing.
-  const [showLanding, setShowLanding] = useState(() => !DEV_SAMPLE_COUNTRY && !viewFromPath(window.location.pathname) && !localStorage.getItem("hasSeenLanding"));
+  // A visitor arriving from an "Open the tracker" link on a guide, bank or calculator page (#ref=…)
+  // already chose the app: they go straight in rather than through the marketing homepage again.
+  const [showLanding, setShowLanding] = useState(
+    () => !DEV_SAMPLE_COUNTRY && !viewFromPath(window.location.pathname) && !arrivedFromContentPage() && !localStorage.getItem("hasSeenLanding"),
+  );
   // A brand-new ledger starts on the country the browser suggests; anything stored replaces it.
   const [ledger, setLedger] = useState<LedgerState>(() => createInitialState(initialCountry(window.location.pathname, detectCountryFromBrowser())));
   // Which homepage a first-time visitor sees: "/us/" or a US visitor on "/" gets the US copy.
@@ -1719,7 +1723,13 @@ function App() {
     if (ref !== null) {
       const clean = ref.replace(/[^a-z0-9_-]/gi, "").slice(0, 60);
       if (clean) {
-        track("landing_ref", { ref: clean });
+        track("landing_ref", { ref: clean, straight_to_app: true });
+        try {
+          // They chose the tracker: the bare domain should open it next time too.
+          localStorage.setItem("hasSeenLanding", "1");
+        } catch {
+          // Storage unavailable; they still go straight in this time.
+        }
         try {
           if (!localStorage.getItem("it_first_ref")) localStorage.setItem("it_first_ref", clean);
         } catch {
@@ -8715,6 +8725,17 @@ function LineGraph({ projection }: { projection: Projection }) {
       </div>
     </div>
   );
+}
+
+// The static content pages tag their app links with #ref=<page> (older links used ?ref=).
+function arrivedFromContentPage(): boolean {
+  try {
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const query = new URLSearchParams(window.location.search);
+    return Boolean(hash.get("ref") || query.get("ref"));
+  } catch {
+    return false;
+  }
 }
 
 function isEditableTarget(target: EventTarget | null) {

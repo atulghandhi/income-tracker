@@ -52,9 +52,16 @@
       // A first-time visitor on "/" whose clock is on a US time zone is about to get the US
       // homepage (src/landingContent.ts). Hide the prerendered UK copy until React draws it, so
       // it never flashes. App.tsx removes the attribute on mount; the timeout is a safety net.
+      // A visitor who clicked "Open the tracker" on a guide, bank or calculator page (their link
+      // carries #ref=) goes straight into the app, so the homepage must not flash first either.
       (function () {
         try {
           if (location.pathname !== "/" || localStorage.getItem("hasSeenLanding")) return;
+          if (/(^|[#&?])ref=/.test(location.hash + "&" + location.search)) {
+            document.documentElement.setAttribute("data-landing-pending", "");
+            setTimeout(function () { document.documentElement.removeAttribute("data-landing-pending"); }, 3000);
+            return;
+          }
           if (/bot|crawler|spider|slurp|bingpreview|mediapartners|lighthouse/i.test(navigator.userAgent)) return;
           var pref = localStorage.getItem("it_landing_region");
           if (pref === "GB") return;
