@@ -1945,6 +1945,17 @@ function App() {
     });
   }
 
+  // Experiment exp-002: the setup wizard's welcome offers importing a statement. The file
+  // picker opens inside the same click (browsers only allow that from a user gesture), and
+  // the person lands on the Ledger, where the Import button and drop zone are, if they cancel.
+  function importFromOnboarding() {
+    writeFlag(ONBOARDING_KEY);
+    setOnboardingOpen(false);
+    setActiveView("ledger");
+    track("onboarding_import", {});
+    csvInputRef.current?.click();
+  }
+
   function closeTutorial() {
     setTutorialView((current) => {
       if (current) {
@@ -6032,7 +6043,14 @@ function App() {
           </div>
         )}
 
-        {onboardingOpen && <Onboarding initialCountry={ledger.country} initialCurrency={ledger.currency} onFinish={finishOnboarding} />}
+        {onboardingOpen && (
+          <Onboarding
+            initialCountry={ledger.country}
+            initialCurrency={ledger.currency}
+            onFinish={finishOnboarding}
+            onImport={importFromOnboarding}
+          />
+        )}
 
         {tutorialView && <TutorialOverlay key={tutorialView} view={tutorialView} tutorial={tutorialsFor(region)[tutorialView]} t={t} onClose={closeTutorial} />}
 
