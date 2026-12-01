@@ -140,6 +140,7 @@ import {
 } from "./subscriptions";
 import { aiCategorizeRows, applyAiSuggestions, isAiCategorizationAvailable } from "./aiCategorize";
 import { bucketCount, identifyAnalytics, track } from "./analytics";
+import { recordAppOpen } from "./appOpen";
 import { DebtRemindersPanel, InstallBanner, MonthlyReminderPanel, NewMonthNudge, NotifyOptInCard } from "./RetentionPanels";
 import {
   INSTALL_DISMISSED_KEY,
@@ -1777,6 +1778,31 @@ function App() {
     // hydration/auth state settles, not on every keystroke afterwards.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showLanding, hydrated, authLoading, user?.id, cloudHydrated, handoffPending]);
+
+  // One `app_opened` per page load once the app (not the homepage) is on screen and the
+  // ledger has loaded, so retention and returning visits can be measured. Then one
+  // `view_opened` per page per load, to see which pages people actually use.
+  const appOpenTrackedRef = useRef(false);
+  const viewsTrackedRef = useRef(new Set<AppView>());
+  useEffect(() => {
+    if (showLanding || !hydrated || authLoading) return;
+    if (user && !cloudHydrated) return;
+    if (!appOpenTrackedRef.current) {
+      appOpenTrackedRef.current = true;
+      track("app_opened", {
+        gap: recordAppOpen(),
+        view: activeView,
+        has_data: hasLocalData(ledger),
+        signed_in: Boolean(user),
+      });
+    }
+    if (!viewsTrackedRef.current.has(activeView)) {
+      viewsTrackedRef.current.add(activeView);
+      track("view_opened", { view: activeView });
+    }
+    // Keyed on readiness and the page only; `ledger` is read once for has_data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showLanding, hydrated, authLoading, user?.id, cloudHydrated, activeView]);
 
   // Collect the statement file a bank guide handed over and open it for review.
   // Waits for the ledger to hydrate so duplicate matching and learned rules apply.
