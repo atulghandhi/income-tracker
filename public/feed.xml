@@ -8,6 +8,13 @@
     <language>en-gb</language>
     <lastBuildDate>Tue, 08 Sep 2026 09:00:00 GMT</lastBuildDate>
     <item>
+      <title>Update: Start with your bank statement</title>
+      <link>https://www.theincometracker.com/whats-new.html</link>
+      <guid isPermaLink="true">https://www.theincometracker.com/whats-new.html#2026-12-01-start-with-your-bank-statement</guid>
+      <pubDate>Tue, 01 Dec 2026 09:00:00 GMT</pubDate>
+      <description>The first-time setup now offers a third way in: Import a bank statement instead. It opens the file picker straight away and takes you to the Ledger with the import review ready, so you can skip typing in rough numbers if you already have the CSV, OFX, QIF or PDF your bank gave you. The four quick questions and Skip are still there.</description>
+    </item>
+    <item>
       <title>Update: Drop your statement straight onto a bank guide</title>
       <link>https://www.theincometracker.com/whats-new.html</link>
       <guid isPermaLink="true">https://www.theincometracker.com/whats-new.html#2026-11-16-drop-your-statement-straight-onto-a-bank</guid>
@@ -279,13 +286,6 @@
       <guid isPermaLink="true">https://www.theincometracker.com/compare/money-dashboard-alternative.html</guid>
       <pubDate>Tue, 08 Sep 2026 09:00:00 GMT</pubDate>
       <description>Money Dashboard shut down on 31 October 2023. The Income Tracker is a free alternative: a multi-account monthly view, no bank connection, data on your device.</description>
-    </item>
-    <item>
-      <title>Moneyhub alternative: what to use now the app has closed</title>
-      <link>https://www.theincometracker.com/compare/moneyhub-alternative.html</link>
-      <guid isPermaLink="true">https://www.theincometracker.com/compare/moneyhub-alternative.html</guid>
-      <pubDate>Tue, 08 Sep 2026 09:00:00 GMT</pubDate>
-      <description>Moneyhub's consumer app closed on 31 July 2026. The Income Tracker is a free Moneyhub alternative with no bank connection and data kept on your own device.</description>
     </item>
   </channel>
 </rss>

@@ -4,6 +4,12 @@
 
 export const CHANGELOG = [
   {
+    date: "2026-12-01",
+    title: "Start with your bank statement",
+    body:
+      "The first-time setup now offers a third way in: Import a bank statement instead. It opens the file picker straight away and takes you to the Ledger with the import review ready, so you can skip typing in rough numbers if you already have the CSV, OFX, QIF or PDF your bank gave you. The four quick questions and Skip are still there.",
+  },
+  {
     date: "2026-11-16",
     title: "Drop your statement straight onto a bank guide",
     body:

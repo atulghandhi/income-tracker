@@ -12,6 +12,7 @@ import {
   Sparkles,
   Target,
   Trash2,
+  Upload,
   Wallet,
   X,
 } from "lucide-react";
@@ -67,10 +68,14 @@ export default function Onboarding({
   initialCountry,
   initialCurrency,
   onFinish,
+  onImport,
 }: {
   initialCountry: CountryCode;
   initialCurrency: CurrencyCode;
   onFinish: (result: OnboardingResult, meta: { completed: boolean; skippedSteps: number }) => void;
+  // Close the wizard and open the statement file picker instead. Most people who get
+  // their first numbers in do it by importing, so the welcome offers that up front.
+  onImport?: () => void;
 }) {
   // step -1 = welcome, 0-3 = the four setup steps, 4 = summary.
   const [step, setStep] = useState(-1);
@@ -184,6 +189,12 @@ export default function Onboarding({
               Get started
               <ArrowRight size={16} />
             </button>
+            {onImport && (
+              <button className="obSecondary" type="button" onClick={onImport}>
+                <Upload size={16} />
+                Import a bank statement instead
+              </button>
+            )}
             <button className="obGhost" type="button" onClick={() => finish(false)}>
               Skip — I&rsquo;ll explore on my own
             </button>

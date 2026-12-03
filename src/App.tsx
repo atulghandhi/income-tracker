@@ -140,6 +140,7 @@ import {
 } from "./subscriptions";
 import { aiCategorizeRows, applyAiSuggestions, isAiCategorizationAvailable } from "./aiCategorize";
 import { bucketCount, identifyAnalytics, track } from "./analytics";
+import { recordAppOpen } from "./appOpen";
 import { DebtRemindersPanel, InstallBanner, MonthlyReminderPanel, NewMonthNudge, NotifyOptInCard } from "./RetentionPanels";
 import {
   INSTALL_DISMISSED_KEY,
@@ -1778,6 +1779,31 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showLanding, hydrated, authLoading, user?.id, cloudHydrated, handoffPending]);
 
+  // One `app_opened` per page load once the app (not the homepage) is on screen and the
+  // ledger has loaded, so retention and returning visits can be measured. Then one
+  // `view_opened` per page per load, to see which pages people actually use.
+  const appOpenTrackedRef = useRef(false);
+  const viewsTrackedRef = useRef(new Set<AppView>());
+  useEffect(() => {
+    if (showLanding || !hydrated || authLoading) return;
+    if (user && !cloudHydrated) return;
+    if (!appOpenTrackedRef.current) {
+      appOpenTrackedRef.current = true;
+      track("app_opened", {
+        gap: recordAppOpen(),
+        view: activeView,
+        has_data: hasLocalData(ledger),
+        signed_in: Boolean(user),
+      });
+    }
+    if (!viewsTrackedRef.current.has(activeView)) {
+      viewsTrackedRef.current.add(activeView);
+      track("view_opened", { view: activeView });
+    }
+    // Keyed on readiness and the page only; `ledger` is read once for has_data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showLanding, hydrated, authLoading, user?.id, cloudHydrated, activeView]);
+
   // Collect the statement file a bank guide handed over and open it for review.
   // Waits for the ledger to hydrate so duplicate matching and learned rules apply.
   useEffect(() => {
@@ -1917,6 +1943,17 @@ function App() {
       added: bucketCount(added),
       skipped_steps: meta.skippedSteps,
     });
+  }
+
+  // Experiment exp-002: the setup wizard's welcome offers importing a statement. The file
+  // picker opens inside the same click (browsers only allow that from a user gesture), and
+  // the person lands on the Ledger, where the Import button and drop zone are, if they cancel.
+  function importFromOnboarding() {
+    writeFlag(ONBOARDING_KEY);
+    setOnboardingOpen(false);
+    setActiveView("ledger");
+    track("onboarding_import", {});
+    csvInputRef.current?.click();
   }
 
   function closeTutorial() {
@@ -6006,7 +6043,14 @@ function App() {
           </div>
         )}
 
-        {onboardingOpen && <Onboarding initialCountry={ledger.country} initialCurrency={ledger.currency} onFinish={finishOnboarding} />}
+        {onboardingOpen && (
+          <Onboarding
+            initialCountry={ledger.country}
+            initialCurrency={ledger.currency}
+            onFinish={finishOnboarding}
+            onImport={importFromOnboarding}
+          />
+        )}
 
         {tutorialView && <TutorialOverlay key={tutorialView} view={tutorialView} tutorial={tutorialsFor(region)[tutorialView]} t={t} onClose={closeTutorial} />}
 

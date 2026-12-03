@@ -148,3 +148,30 @@ test("a user who already completed onboarding never sees the wizard", async ({ p
   await expect(dashboardHeading(page)).toBeVisible({ timeout: 10_000 });
   await expect(wizard(page)).toBeHidden();
 });
+
+test("the welcome offers importing a statement: it opens the file picker and the import review on the Ledger", async ({ page }) => {
+  await page.goto("/");
+  const dialog = wizard(page);
+  await expect(dialog).toBeVisible({ timeout: 10_000 });
+
+  const chooser = page.waitForEvent("filechooser");
+  await dialog.getByRole("button", { name: "Import a bank statement instead" }).click();
+  const picker = await chooser;
+  expect(await picker.element().getAttribute("accept")).toContain(".csv");
+
+  // The wizard is gone and the person is on the Ledger, where Import lives if they cancel.
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Ledger", exact: true })).toBeVisible();
+
+  await picker.setFiles({
+    name: "bank.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(["Date,Description,Debit,Credit", "05/11/2026,BGC ACME CORP LTD,,2861.20", "03/11/2026,TESCO STORES 3412,23.50,"].join("\r\n")),
+  });
+  await expect(page.getByRole("dialog", { name: "bank.csv" })).toBeVisible();
+
+  // Setup counts as done: a reload does not bring the wizard back.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Ledger", exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(wizard(page)).toBeHidden();
+});

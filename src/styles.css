@@ -6761,6 +6761,28 @@ hr {
   transform: translateY(-1px);
 }
 
+.obSecondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 640;
+  cursor: pointer;
+  transition: border-color 130ms ease, background 130ms ease;
+}
+
+.obSecondary:hover {
+  border-color: var(--accent);
+}
+
 .obGhost {
   display: inline-flex;
   align-items: center;

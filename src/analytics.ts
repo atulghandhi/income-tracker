@@ -41,6 +41,9 @@ export type AnalyticsEvent =
   | "signed_in"
   | "onboarding_completed" // { added: bucket, skipped_steps }
   | "onboarding_skipped" // { added: bucket, skipped_steps }
+  | "onboarding_import" // {} — the setup wizard's "import a bank statement instead" button (experiment exp-002)
+  | "app_opened" // { gap: "first"|"same_day"|"1-6d"|"7-29d"|"30d+", view, has_data, signed_in } — once per page load of the app (not the homepage)
+  | "view_opened" // { view } — a page of the app was shown, once per page per load
   | "landing_ref" // { ref } — which static page or CTA sent the visitor to the app
   | "handoff_import" // { format, found } — a bank guide's drop zone handed a statement file to the app
   | "bank_selected" // { bank }
