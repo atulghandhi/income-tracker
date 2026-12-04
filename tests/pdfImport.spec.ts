@@ -55,7 +55,7 @@ test.describe("PDF import", () => {
     await page.clock.install({ time: new Date(2026, 0, 20) });
     await page.goto("/");
     await openView(page, "Settings");
-    await expect(page.getByRole("button", { name: "Import CSV / OFX / QIF / PDF" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Import a statement" })).toBeVisible();
     await expect(page.getByLabel("Import a bank statement file")).toHaveAttribute("accept", /\.pdf/);
 
     await uploadPdf(page, "monzo-personal-account.pdf");
@@ -134,7 +134,7 @@ test.describe("PDF import announcement", () => {
     await expect(notice).toHaveCount(0);
     // The app behind it is usable straight away.
     await openView(page, "Settings");
-    await expect(page.getByRole("button", { name: "Import CSV / OFX / QIF / PDF" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Import a statement" })).toBeVisible();
 
     await page.reload({ waitUntil: "domcontentloaded" });
     await openView(page, "Ledger");
@@ -164,7 +164,7 @@ test.describe("PDF import announcement", () => {
     await notice.getByRole("button", { name: "Import a PDF" }).click();
     expect(await (await chooser).element().getAttribute("accept")).toContain(".pdf");
     await expect(notice).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Import CSV / OFX / QIF / PDF" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Import a statement" })).toBeVisible();
   });
 
   test("never shows for someone new to the app", async ({ page }) => {

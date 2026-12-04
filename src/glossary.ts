@@ -7,4 +7,7 @@ export const FINANCIAL_GLOSSARY: Record<string, string> = {
   "Gross pay": "Pay before tax and other deductions. Take-home pay is what remains after those deductions.",
   "Avalanche": "Pay the minimum on each debt, then put spare money towards the debt with the highest interest rate.",
   "Snowball": "Pay the minimum on each debt, then put spare money towards the smallest balance first.",
+  Budget: "A monthly limit on a spending category. Planned payments count towards it before they happen, so you can see what is already spoken for.",
+  "Carry over": "Moving what is left of a budget (or the amount overspent) into the next month's budget for the same category.",
+  Tag: "A label you add to transactions across categories and months, like #holiday. Search for it in the Ledger to see what it all came to.",
 };

@@ -15,8 +15,11 @@ const CHAPTERS: Record<string, Step[]> = {
     { heading: "Save a dashboard report", bullets: ["Export saves the whole dashboard as an image or a PDF, including widgets below the screen.", "With amounts hidden, the export hides them too."], target: ".dashboardExport" },
   ],
   settings: [
-    { heading: "Import a bank statement", bullets: ["In Import data, choose a CSV, OFX, QIF or PDF statement.", "Check the preview, dates and amounts before accepting it. A scanned PDF may need its rows pasted instead."] },
+    { heading: "Import a bank statement", bullets: ["In Import data, choose a CSV, OFX, QIF, CAMT (XML) or PDF statement. Coming from YNAB? Import its Plan.csv, then Register.csv.", "Check the preview, dates and amounts before accepting it. A scanned PDF may need its rows pasted instead."] },
     { heading: "Review before adding", bullets: ["Use the import review to correct columns and categories.", "Check possible duplicates so a transaction you already have is not added twice."] },
+  ],
+  ledger: [
+    { heading: "Give a category a budget", bullets: ["Hover a spending category and choose the piggy bank to set a monthly limit.", "A thin bar under it fills as you spend; planned payments show hatched. It turns amber near the limit and red over it."], target: ".panel.expense" },
   ],
   allocate: [
     { heading: "Compare your choices", bullets: ["Avalanche pays the highest interest rate first. Snowball pays the smallest balance first.", "Compare the interest and the debt-free date before choosing; both are estimates from your figures."] },

@@ -1,7 +1,7 @@
 import { FinancialGlossary } from "./FinancialGlossary";
 import { TutorialOverlay } from "./GuidedTour";
 import { DashboardExportControls } from "./DashboardExportControls";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Analytics } from "@vercel/analytics/react";
 import { applyFrame, readStoredGrain, readStoredHue, storeFrame } from "./frame";
@@ -17,6 +17,7 @@ import {
   Clock3,
   AlertCircle,
   Calculator,
+  Hash,
   Landmark,
   ArrowDown,
   ArrowUp,
@@ -99,6 +100,7 @@ import {
   getMonthKey,
   isValidMonthKey,
   deriveLiveAccounts,
+  rebaseDebtToToday,
   estimateDebtPayoff,
   recurringAccountTransfersByAccount,
   runGoalSequence,
@@ -106,7 +108,7 @@ import {
   shiftMonth,
 } from "./finance";
 import { INCOME_SORT_OPTIONS, isIncomeSortMode, moveEntry, orderIncomes, type IncomeSortMode } from "./ledgerOrder";
-import { buildRulePattern, canonicalizeMerchant, descriptionMatchesPattern, isTransferDescription, normalizeMerchant, parseBankText, sortImportRows, type CsvImportResult, type CsvImportRow } from "./importer";
+import { buildRulePattern, canonicalizeMerchant, descriptionMatchesPattern, isPlainRule, isTransferDescription, normalizeMerchant, parseBankText, reapplyAccountRules, ruleRowFor, sortImportRows, type CsvImportResult, type CsvImportRow } from "./importer";
 import { buildMerchantMemory } from "./merchantMemory";
 import { extractPdfPages } from "./pdfExtract";
 import { PDF_SUPPORTED_BANKS, PdfImportError, looksLikePdf, parsePdfStatementWithDetection, type PdfPageText } from "./pdfImporter";
@@ -116,15 +118,21 @@ import {
   countedFlowFor,
   defaultAccountId,
   distinctAccountColors,
+  entryDate,
   guessAccountId,
   isoToday,
   nextAccountColor,
   nextAccountId,
   pickAccountColor,
+  uncountedReason,
+  type UncountedReason,
 } from "./accountFlow";
 import { goalPlanInputs } from "./accountLinks";
 import { matchDebtPaymentRows, skipScheduledPayment } from "./debtSync";
 import { applyRecurringFlag } from "./recurrence";
+import { duePlans, markPlansPaid, paidPatch } from "./plans";
+import { DuePlansCard, PlanSettingsPanel } from "./PlansPanels";
+import { checkTransferRow, linkTransferRows, replacedTransferEntry, transferAccountChoices, transferLeg, transferShape } from "./transferLinks";
 import { findLedgerDuplicates, keepDuplicateGroupApart, keepRowApart, matchLedgerEntries, mergeDuplicateGroup, removeEntries, replacedEntryFor, type DuplicateGroup } from "./dedupe";
 import {
   deleteSubscription,
@@ -231,6 +239,20 @@ import { buildSampleLedger, sampleCountry } from "./sampleData";
 import { WidgetGrid, type WidgetRenderer } from "./WidgetGrid";
 import { INSIGHT_WIDGET_SPECS, InsightWidgetCard } from "./InsightWidgetCard";
 import HealthPanel from "./HealthPanel";
+import { CategoryBudgetPopover } from "./CategoryBudgetPopover";
+import { allTags, carriedTags, hasTag, normalizeTag, parseTags, tagTotals } from "./tags";
+import { WhatsNewCard } from "./WhatsNewCard";
+import { applyYnabAccounts, detectYnabFile, parseYnabPlan, parseYnabRegister, type YnabAccountDraft, type YnabPlan } from "./ynab";
+import {
+  markFeaturesSeen,
+  readFirstSeen,
+  readSeenFeatures,
+  whatsNewFeatures,
+  type FeatureId,
+} from "./features";
+import { applyRuleToLedger, countRuleMatches, saveConditionRule, type RuleDraft } from "./ruleApply";
+import { describeRuleConditions } from "./ruleConditions";
+import { budgetSignals, categoryBudgetStatus, findBudget, monthBudgetStatuses, removeCategoryBudget, renameBudgetCategory, setCategoryBudget, type BudgetEdit } from "./categoryBudgets";
 import { buildCategoryRows, buildExpenseGroups, buildIncomeGroups, buildMonthlyBars, categoryColor, categoryEmoji } from "./ledgerGroups";
 import { buildInsightsModel, visibleSignals } from "./insightsData";
 import { normalizeInsightsState, setWidgetVariant } from "./insightsState";
@@ -313,6 +335,15 @@ import type {
   SavingsGoal,
   TransactionKind,
 } from "./types";
+
+
+// Screens few people open load only when they do, so they never weigh on everyone's first visit.
+const RuleEditor = lazy(() => import("./RuleEditor").then((module) => ({ default: module.RuleEditor })));
+const YnabPlanDialog = lazy(() => import("./YnabPlanDialog").then((module) => ({ default: module.YnabPlanDialog })));
+const YnabAccountsSection = lazy(() => import("./YnabAccountsSection").then((module) => ({ default: module.YnabAccountsSection })));
+
+// The day the "plans past their date" card was dismissed; it stays away for the rest of that day.
+const DUE_PLANS_DISMISSED_KEY = "it_due_plans_dismissed";
 
 type ProjectionView = "overview" | "category" | "month";
 
@@ -714,11 +745,14 @@ type ImportReviewState = {
   format: ImportFormat;
   // Issuer read from a PDF's letterhead, when recognised.
   bank?: string;
+  // A YNAB register: the accounts it brings, applied with the rows (ynab.ts). Each row carries its
+  // own account, so the review's single account does not apply.
+  ynab?: { accounts: YnabAccountDraft[] };
 };
 // What a review was parsed from. Text sources re-parse from the raw text when the
 // sign-flip toggle is used; PDF sources re-parse from the extracted page text.
 type ImportSource = { kind: "text"; text: string } | { kind: "pdf"; pages: PdfPageText[] };
-type ImportFormat = "csv" | "ofx" | "qif" | "pdf" | "paste" | "feed";
+type ImportFormat = "csv" | "ofx" | "qif" | "camt" | "pdf" | "paste" | "feed" | "ynab";
 type LastImportAction = {
   batchId: string;
   fileName: string;
@@ -784,6 +818,14 @@ function App() {
     () => !DEV_SAMPLE_COUNTRY && !viewFromPath(window.location.pathname) && !arrivedFromContentPage() && !localStorage.getItem("hasSeenLanding"),
   );
   // A brand-new ledger starts on the country the browser suggests; anything stored replaces it.
+  const [budgetEditor, setBudgetEditor] = useState<{ category: string; x: number; y: number } | null>(null);
+  // The rule editor (F5): an existing rule's id, or a new rule with an optional starting name.
+  // The split editor (F8): which expense, and where to show it.
+  // YNAB (F7): a Plan.csv waiting for its dialog, and what it taught for the register's review.
+  const [ynabPlan, setYnabPlan] = useState<YnabPlan | null>(null);
+  const [ynabCategories, setYnabCategories] = useState<string[]>([]);
+  const ynabCardNamesRef = useRef<string[]>([]);
+  const [ruleEditor, setRuleEditor] = useState<{ ruleId?: string; initialName?: string; initialCategory?: string } | null>(null);
   const [ledger, setLedger] = useState<LedgerState>(() => createInitialState(initialCountry(window.location.pathname, detectCountryFromBrowser())));
   // Which homepage a first-time visitor sees: "/us/" or a US visitor on "/" gets the US copy.
   const [landingRegion] = useState(() => chooseLandingRegion(window.location.pathname));
@@ -858,6 +900,13 @@ function App() {
   const [installDismissed, setInstallDismissed] = useState(() => readFlag(INSTALL_DISMISSED_KEY));
   const [visitCount] = useState(() => recordVisit());
   const [statementNotify, setStatementNotify] = useState<StatementNotifyPref>(() => readStatementNotifyPref());
+  const [duePlansDismissed, setDuePlansDismissed] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(DUE_PLANS_DISMISSED_KEY);
+    } catch {
+      return null;
+    }
+  });
 
   function setBankSlug(slug: string) {
     setBankSlugState(slug);
@@ -894,7 +943,7 @@ function App() {
   // Starts empty so nothing flashes on load — the toast effect ignores empty values.
   const [toast, setToast] = useState("");
   // Brief pill naming the account a transaction now belongs to, in that account's colour.
-  const [accountToast, setAccountToast] = useState<{ name: string; color: string; stamp: number } | null>(null);
+  const [accountToast, setAccountToast] = useState<{ name: string; color: string; stamp: number; note?: string } | null>(null);
   const [draggingExpenseId, setDraggingExpenseId] = useState<string | null>(null);
   const [groupingSourceId, setGroupingSourceId] = useState<string | null>(null);
   const [dropPreview, setDropPreview] = useState<ExpenseDropPreview>(null);
@@ -1024,6 +1073,12 @@ function App() {
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
   }, []);
 
+  function setAutoConfirmPlans(on: boolean) {
+    updateLedger((current) => ({ ...current, autoConfirmPlans: on || undefined }));
+    track("plans_auto", { on });
+    setToast(on ? "Plans now count as paid on their date" : "Plans wait to be marked paid or imported");
+  }
+
   async function changeStatementNotify(on: boolean) {
     if (!on) {
       writeStatementNotifyPref("off");
@@ -1084,8 +1139,8 @@ function App() {
   // months ago shows what's left after the scheduled (or linked) payments, and "12 months
   // interest-free" reads 11 a month later, not the stale snapshot.
   const effectiveAccounts = useMemo(
-    () => deriveLiveAccounts({ accounts: ledger.accounts, months: ledger.months }),
-    [ledger.accounts, ledger.months],
+    () => deriveLiveAccounts({ accounts: ledger.accounts, months: ledger.months, autoConfirmPlans: ledger.autoConfirmPlans }),
+    [ledger.accounts, ledger.months, ledger.autoConfirmPlans],
   );
   const debtSummary = useMemo(() => calculateDebtSummary(effectiveAccounts), [effectiveAccounts]);
   const assetSummary = useMemo(() => calculateAssetSummary(effectiveAccounts), [effectiveAccounts]);
@@ -1116,31 +1171,40 @@ function App() {
         : ["Unsorted", "Income", "Home", "Food", "Bills", "Travel", "Subscriptions", "Health", "Tax", "Debt payments", "Transfers"],
     );
     categoryOptions.forEach((option) => names.add(option.name));
+    ynabCategories.forEach((name) => names.add(name));
     importReview?.rows.forEach((row) => {
       if (row.category) names.add(row.category);
     });
     return Array.from(names).sort((a, b) => a.localeCompare(b));
-  }, [categoryOptions, importReview?.rows, region]);
+  }, [categoryOptions, importReview?.rows, region, ynabCategories]);
   const transferRules = useMemo(
     () => ledger.categoryRules.filter((rule) => rule.kind === "transfer"),
     [ledger.categoryRules],
   );
   const normalizedQuery = query.trim().toLowerCase();
+  // "#holiday" searches by tag (F8): this month's tagged rows, with totals across every month.
+  const searchTag = /^#[\p{L}\p{N}_-]+$/u.test(normalizedQuery) ? normalizeTag(normalizedQuery) : null;
+  const tagSummary = useMemo(() => (searchTag ? tagTotals(ledger.months, searchTag) : null), [ledger.months, searchTag]);
   const visibleIncomes = useMemo(() => {
     const ordered = orderIncomes(currentMonth.incomes, incomeSort);
     if (!normalizedQuery) return ordered;
+    if (searchTag) return ordered.filter((income) => hasTag(income, searchTag));
     return ordered.filter((income) => income.source.toLowerCase().includes(normalizedQuery) || (income.category ?? "").toLowerCase().includes(normalizedQuery));
-  }, [currentMonth.incomes, incomeSort, normalizedQuery]);
+  }, [currentMonth.incomes, incomeSort, normalizedQuery, searchTag]);
   const visibleExpenseGroups = useMemo(() => {
     if (!normalizedQuery) return expenseGroups;
     return buildExpenseGroups(
-      currentMonth.expenses.filter(
-        (expense) =>
-          expense.name.toLowerCase().includes(normalizedQuery) ||
-          expense.category.toLowerCase().includes(normalizedQuery),
+      currentMonth.expenses.filter((expense) =>
+        searchTag
+          ? hasTag(expense, searchTag)
+          : expense.name.toLowerCase().includes(normalizedQuery) ||
+            expense.category.toLowerCase().includes(normalizedQuery),
       ),
     );
-  }, [currentMonth.expenses, expenseGroups, normalizedQuery]);
+  }, [currentMonth.expenses, expenseGroups, normalizedQuery, searchTag]);
+  useEffect(() => {
+    if (searchTag) track("tag_searched", {});
+  }, [Boolean(searchTag)]);
   const monthlyBars = useMemo(() => buildMonthlyBars(ledger), [ledger, currentMonth]);
   const monthlyFlowPoints = useMemo(() => buildMonthlyFlowPoints(ledger), [ledger]);
   const healthScore = useMemo(
@@ -1165,11 +1229,17 @@ function App() {
       }),
     [effectiveAccounts, ledger.taxProfile, ledger.healthPlan, ledger.months, region, moneyFormatter],
   );
+  // Budget warnings (over, or running ahead of the month) sit with the plan-level ones.
+  const budgetWarnings = useMemo(
+    () => (ledger.categoryBudgets?.length ? budgetSignals(monthBudgetStatuses(ledger, ledger.selectedMonth), ledger.selectedMonth, isoToday(), moneyFormatter) : []),
+    [ledger.categoryBudgets, ledger.months, ledger.selectedMonth, moneyFormatter],
+  );
   const allSignals = useMemo(() => {
-    if (!planSignals.length) return financialSignals;
+    const extra = [...budgetWarnings, ...planSignals];
+    if (!extra.length) return financialSignals;
     const ledgerSignals = financialSignals.filter((signal) => signal.id !== "no-urgent-signals");
-    return [...ledgerSignals, ...planSignals].slice(0, 8);
-  }, [financialSignals, planSignals]);
+    return [...ledgerSignals, ...extra].slice(0, 8);
+  }, [financialSignals, planSignals, budgetWarnings]);
   // The Insights widgets' own data, and the model the money-flow family of widgets draws from.
   // The model walks every month of the ledger, so it is only built while the Dashboard is open.
   const insightsState = useMemo(() => normalizeInsightsState(ledger.insights), [ledger.insights]);
@@ -1274,9 +1344,12 @@ function App() {
       for (const expense of month.expenses) canonicals.push(canonicalizeMerchant(expense.imported?.originalDescription || expense.name));
     }
     return rules
-      .map((rule) => ({ rule, matches: canonicals.filter((canonical) => descriptionMatchesPattern(canonical, rule.pattern)).length }))
+      .map((rule) => ({
+        rule,
+        matches: isPlainRule(rule) ? canonicals.filter((canonical) => descriptionMatchesPattern(canonical, rule.pattern)).length : countRuleMatches(ledger, rule),
+      }))
       .sort((a, b) => b.matches - a.matches || a.rule.pattern.localeCompare(b.rule.pattern));
-  }, [ledger.categoryRules, ledger.months]);
+  }, [ledger.categoryRules, ledger.months, ledger.accounts]);
 
   // Getting-started checklist: derived from real data, so items tick themselves
   // off as the user (or the setup wizard) fills things in.
@@ -1416,6 +1489,34 @@ function App() {
   // Widgets the ledger's data now supports, offered on the dashboard until added or dismissed.
   const [dismissedRecs, setDismissedRecs] = useState<string[]>(readDismissedRecs);
   const [widgetRecsRetired, setWidgetRecsRetired] = useState(() => readFlag(WIDGET_RECS_SEEN_KEY));
+  // What's new (features.ts): when this device started, and which lines were seen.
+  const [firstSeen, setFirstSeen] = useState<string | null>(null);
+  const [whatsNewSeen, setWhatsNewSeen] = useState<FeatureId[]>(readSeenFeatures);
+  useEffect(() => {
+    if (!hydrated || firstSeen) return;
+    // The dev sample is a demo, not news; it never marks this device.
+    setFirstSeen(DEV_SAMPLE_COUNTRY ? isoToday() : readFirstSeen(setupProgress.income || setupProgress.expenses, isoToday()));
+  }, [hydrated]);
+  const featureContext = { state: ledger, region };
+  const whatsNew = firstSeen ? whatsNewFeatures(featureContext, firstSeen, whatsNewSeen) : [];
+
+  // "Show me": go to the feature's page and light it up for a moment.
+  function spotlight(selector: string | undefined) {
+    if (!selector) return;
+    window.setTimeout(() => {
+      const target = document.querySelector<HTMLElement>(selector);
+      if (!target) return;
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      target.classList.add("featureSpotlight");
+      window.setTimeout(() => target.classList.remove("featureSpotlight"), 2600);
+    }, 120);
+  }
+
+  function seeWhatsNew(ids: FeatureId[]) {
+    markFeaturesSeen(ids);
+    setWhatsNewSeen((current) => Array.from(new Set([...current, ...ids])));
+  }
+
   const widgetRecsCheckedRef = useRef(false);
   const widgetRecs = useMemo(() => {
     const onPage = new Set(dashboardLayout.widgets.map((widget) => widget.id));
@@ -1431,10 +1532,11 @@ function App() {
       salaryEntered: setupProgress.pay,
       hasRetirementAccount: ledger.accounts.some((account) => retirementTypes.includes(account.type)),
       signalCount: anomalySignals.filter((signal) => signal.id !== "no-urgent-signals").length,
+      budgetCount: ledger.categoryBudgets?.length ?? 0,
     })
       .filter((rec) => available.has(rec.id) && !onPage.has(rec.id) && !dismissedRecs.includes(rec.id))
       .slice(0, 3);
-  }, [dashboardLayout, region, setupProgress, ledger.accounts, ledger.goals.length, ledger.months, subscriptionReport.totals.activeCount, anomalySignals, dismissedRecs]);
+  }, [dashboardLayout, region, setupProgress, ledger.accounts, ledger.goals.length, ledger.months, subscriptionReport.totals.activeCount, anomalySignals, dismissedRecs, ledger.categoryBudgets]);
   function dismissWidgetRec(id: string) {
     const next = [...dismissedRecs, id];
     setDismissedRecs(next);
@@ -2166,6 +2268,13 @@ function App() {
     return ledger.selectedMonth === getMonthKey() ? isoToday() : undefined;
   }
 
+  // A row typed into a future month, or dated after today, has not happened yet: it is a plan.
+  function newEntryTiming(date?: string): { date?: string; planned?: true } {
+    const resolved = date ?? newEntryDate();
+    const future = resolved ? resolved > isoToday() : ledger.selectedMonth > getMonthKey();
+    return { date: resolved, ...(future ? { planned: true as const } : {}) };
+  }
+
   // Clicking a transaction's dot moves it to the next account; its money moves with it.
   function cycleEntryAccount(kind: "income" | "expense", id: string) {
     const entry =
@@ -2175,12 +2284,45 @@ function App() {
     if (!account) return;
     if (kind === "income") updateIncome(id, { accountId: account.id });
     else updateExpense(id, { accountId: account.id });
-    showAccountToast(account);
+    // Say so when the move changes no balance, rather than leave the user wondering.
+    const reason = entry ? uncountedReason(account, ledger.selectedMonth, entry, isoToday(), { autoConfirmPlans: ledger.autoConfirmPlans }) : null;
+    showAccountToast(
+      account,
+      reason
+        ? reason.kind === "planned"
+          ? "Balances unchanged: it's planned, so it moves money once paid"
+          : reason.kind === "future"
+            ? `Balances unchanged until ${formatShortDate(reason.date)}`
+            : `Balances unchanged: it's dated before ${account.name}'s balance was set`
+        : undefined,
+    );
   }
 
-  function showAccountToast(account: Account) {
+  function showAccountToast(account: Account, note?: string) {
     setToastVisible(false);
-    setAccountToast({ name: account.name, color: account.color, stamp: Date.now() });
+    setAccountToast({ name: account.name, color: account.color, stamp: Date.now(), note });
+  }
+
+  // Whether a row in the month on screen moves money now, and its plan clock if it is a plan.
+  function entryTiming(entry: IncomeEntry | ExpenseEntry): { uncounted: UncountedReason | null; plan: PlanState } {
+    const todayIso = isoToday();
+    const options = { autoConfirmPlans: ledger.autoConfirmPlans };
+    const date = entryDate(ledger.selectedMonth, entry);
+    const due = date <= todayIso;
+    return {
+      uncounted: uncountedReason(accountById.get(entry.accountId ?? ""), ledger.selectedMonth, entry, todayIso, options),
+      // With plans counting on their date, a due plan is as good as paid: no clock to click.
+      plan: entry.planned && !(due && ledger.autoConfirmPlans) ? { due, date } : null,
+    };
+  }
+
+  function markEntryPaid(kind: "income" | "expense", id: string) {
+    const entry = kind === "income" ? currentMonth.incomes.find((income) => income.id === id) : currentMonth.expenses.find((expense) => expense.id === id);
+    if (!entry) return;
+    if (kind === "income") updateIncome(id, paidPatch(entry as IncomeEntry));
+    else updateExpense(id, paidPatch(entry as ExpenseEntry));
+    track("plan_marked_paid", { scope: "one" });
+    setToast(entry.date && entry.date > isoToday() ? "Marked as paid today" : "Marked as paid");
   }
 
   function addIncome() {
@@ -2207,7 +2349,7 @@ function App() {
           amount,
           color: colors[month.incomes.length % colors.length],
           recurring: true,
-          date: newEntryDate(),
+          ...newEntryTiming(),
           accountId: guessAccountId(ledger, "income", incomeDraft.source),
         },
       ],
@@ -2247,7 +2389,7 @@ function App() {
           color: remembered?.category ? remembered.color : colors[(month.expenses.length + 2) % colors.length],
           recurring: remembered?.recurring ?? true,
           categorySource: remembered?.category ? ("rule" as const) : undefined,
-          date: newEntryDate(),
+          ...newEntryTiming(),
           accountId: guessAccountId(ledger, "expense", expenseDraft.name),
         },
       ],
@@ -2278,7 +2420,7 @@ function App() {
               amount: draft.amount,
               color: draft.color ?? colors[month.incomes.length % colors.length],
               recurring: draft.recurring,
-              date: draft.date ?? newEntryDate(),
+              ...newEntryTiming(draft.date),
               accountId: guessAccountId(ledger, "income", draft.description),
             },
           ],
@@ -2295,7 +2437,7 @@ function App() {
             category: draft.category === "Unsorted" ? "" : draft.category,
             color: draft.color ?? colors[(month.expenses.length + 2) % colors.length],
             recurring: draft.recurring,
-            date: draft.date ?? newEntryDate(),
+            ...newEntryTiming(draft.date),
             accountId: guessAccountId(ledger, "expense", draft.description),
             categorySource: draft.category && draft.category !== "Unsorted" ? draft.categorySource : undefined,
           },
@@ -2557,11 +2699,14 @@ function App() {
       anchored.ledgerOffset = 0;
     }
     if ("promoMonths" in patch) anchored.promoAsOf = getMonthKey();
+    // New interest terms on a debt apply from today, not from when its balance was typed.
+    const termsChange = !("balance" in patch) && ["rate", "promoRate", "promoMonths"].some((key) => key in patch);
     updateLedger((current) => {
-      let accounts = current.accounts.map((account) => (account.id === id ? { ...account, ...anchored } : account));
+      const base = termsChange ? rebaseDebtToToday(current, id) : current.accounts;
+      let accounts = base.map((account) => (account.id === id ? { ...account, ...anchored } : account));
       if ("balance" in patch) {
         // Today's ledger rows on this account are already in the figure the user typed.
-        const counted = countedFlowFor(id, accounts, current.months);
+        const counted = countedFlowFor(id, accounts, current.months, isoToday(), { autoConfirmPlans: current.autoConfirmPlans });
         accounts = accounts.map((account) => (account.id === id ? { ...account, ledgerOffset: -counted } : account));
       }
       return { ...current, accounts };
@@ -2908,6 +3053,9 @@ function App() {
 
   function renameExpenseCategory(from: string, to: string) {
     if (from === to) return;
+    if (findBudget(ledger.categoryBudgets, from)) {
+      updateLedger((current) => ({ ...current, categoryBudgets: renameBudgetCategory(current.categoryBudgets, from, to) }));
+    }
     updateCurrentMonth((month) => ({
       ...month,
       expenses: month.expenses.map((expense) => (expense.category === from ? { ...expense, category: to } : expense)),
@@ -2919,6 +3067,28 @@ function App() {
       next.add(to);
       return next;
     });
+  }
+
+  function openBudgetEditor(category: string, target: HTMLElement) {
+    const box = target.getBoundingClientRect();
+    setBudgetEditor({ category, x: box.right - 280, y: box.bottom + 6 });
+  }
+
+  function saveCategoryBudget(edit: BudgetEdit) {
+    const existed = Boolean(findBudget(ledger.categoryBudgets, edit.category));
+    offerUndo();
+    updateLedger((current) => ({ ...current, categoryBudgets: setCategoryBudget(current.categoryBudgets, edit, current.selectedMonth) }));
+    setBudgetEditor(null);
+    setToast(existed ? `${edit.category} budget saved` : `Budget set for ${edit.category}`);
+    track("budget_set", { created: !existed, rollover: edit.rollover, one_month: edit.onlyThisMonth });
+  }
+
+  function removeBudget(category: string) {
+    offerUndo();
+    updateLedger((current) => ({ ...current, categoryBudgets: removeCategoryBudget(current.categoryBudgets, category) }));
+    setBudgetEditor(null);
+    setToast(`${category} budget removed`);
+    track("budget_removed");
   }
 
   function deleteExpenseCategory(category: string) {
@@ -3197,7 +3367,7 @@ function App() {
     });
     setImportReview({
       fileName: BANK_FEED_SOURCE_NAME,
-      rows: matchLedgerEntries(matchDebtPaymentRows(review.rows, effectiveAccounts, moneyFormatter), ledger, moneyFormatter),
+      rows: linkReviewTransfers(matchLedgerEntries(matchDebtPaymentRows(review.rows, effectiveAccounts, moneyFormatter), ledger, moneyFormatter), suggestImportAccount(false)),
       errors: [],
       totalRows: review.total,
       signInverted: false,
@@ -3246,10 +3416,75 @@ function App() {
     return defaultAccountId(ledger);
   }
 
+  // Transfers between the user's own accounts: linked to the other account where one is known,
+  // and checked against the ledger for the same transfer from the other statement.
+  function linkReviewTransfers(rows: CsvImportRow[], importAccountId: string | undefined): CsvImportRow[] {
+    rows = reapplyAccountRules(rows, ledger.categoryRules, importAccountId);
+    return linkTransferRows(rows, { accounts: ledger.accounts, importAccountId, rules: ledger.categoryRules, months: ledger.months });
+  }
+
   // Shared inlet for every capture path (file upload, PDF statement, paste). Parses
   // whatever format arrives, opens the review, and — when the user opted in — asks
   // the AI backstop to upgrade the low-confidence rows in the background.
+  // YNAB exports (F7): the Plan opens its own small dialog; the Register opens the usual review
+  // with its accounts on top.
+  function openYnabImport(text: string, sourceName: string, kind: "register" | "plan") {
+    if (kind === "plan") {
+      setYnabPlan(parseYnabPlan(text));
+      return;
+    }
+    const result = parseYnabRegister({ text, state: ledger, fileName: sourceName, cardAccountNames: ynabCardNamesRef.current, createId });
+    setImportReview({
+      fileName: sourceName,
+      rows: matchLedgerEntries(result.rows, ledger, moneyFormatter),
+      errors: result.errors,
+      totalRows: result.totalRows,
+      signInverted: false,
+      canFlip: false,
+      format: "ynab",
+      ynab: { accounts: result.accounts },
+    });
+    setToast(`YNAB: ${result.accounts.length} account${result.accounts.length === 1 ? "" : "s"} and ${result.rows.filter((row) => row.include).length} transactions ready for review`);
+    track("import_reviewed", {
+      source: "ynab",
+      rows: bucketCount(result.rows.length),
+      auto: result.rows.filter((row) => !row.duplicate && row.confidence >= 0.9).length,
+      check: result.rows.filter((row) => !row.duplicate && row.confidence >= 0.6 && row.confidence < 0.9).length,
+      needs: result.rows.filter((row) => row.duplicate || row.confidence < 0.6).length,
+    });
+  }
+
+  function applyYnabPlan(setBudgets: boolean) {
+    if (!ynabPlan) return;
+    ynabCardNamesRef.current = ynabPlan.cardAccountNames;
+    setYnabCategories(ynabPlan.categories);
+    const plan = ynabPlan;
+    setYnabPlan(null);
+    if (!setBudgets || !plan.latestMonth) {
+      setToast(`${plan.categories.length} YNAB categories ready for your import`);
+      return;
+    }
+    offerUndo();
+    updateLedger((current) => {
+      let budgets = current.categoryBudgets;
+      for (const [category, amount] of Object.entries(plan.assigned)) {
+        if (findBudget(budgets, category)) continue;
+        budgets = setCategoryBudget(budgets, { category, amount, rollover: false, onlyThisMonth: false }, plan.latestMonth!);
+      }
+      return { ...current, categoryBudgets: budgets };
+    });
+    setToast(`Budgets set for ${Object.keys(plan.assigned).length} YNAB categories`);
+    track("budget_set", { created: true, rollover: false, one_month: false });
+  }
+
   function openImportReview(source: ImportSource, sourceName: string, flipOverride?: boolean) {
+    if (source.kind === "text") {
+      const ynabKind = detectYnabFile(source.text);
+      if (ynabKind) {
+        openYnabImport(source.text, sourceName, ynabKind);
+        return;
+      }
+    }
     lastImportSourceRef.current = { source, sourceName };
     const common = { fileName: sourceName, state: ledger, fallbackMonthKey: ledger.selectedMonth, flipSigns: flipOverride };
     let result: CsvImportResult;
@@ -3269,7 +3504,10 @@ function App() {
     const format: ImportFormat = source.kind === "pdf" ? "pdf" : importSourceOf(sourceName);
     setImportReview({
       fileName: sourceName,
-      rows: matchLedgerEntries(matchDebtPaymentRows(result.rows, effectiveAccounts, moneyFormatter), ledger, moneyFormatter),
+      rows: linkReviewTransfers(
+        matchLedgerEntries(matchDebtPaymentRows(result.rows, effectiveAccounts, moneyFormatter), ledger, moneyFormatter),
+        suggestImportAccount(Boolean(result.signInverted)),
+      ),
       errors: result.errors,
       totalRows: result.totalRows,
       signInverted: Boolean(result.signInverted),
@@ -3354,6 +3592,26 @@ function App() {
         ),
       };
     });
+    // Linking or unlinking a transfer (or turning a row into one) re-checks it against the ledger.
+    if (patch.kind !== undefined || patch.transferAccountId !== undefined) {
+      setImportReview((current) => {
+        if (!current) return current;
+        const row = current.rows.find((item) => item.id === id);
+        if (!row) return current;
+        let next = row;
+        if (row.kind !== "transfer") {
+          next = row.transferAccountId !== undefined ? { ...row, transferAccountId: undefined } : row;
+        } else if (row.transferAccountId === "") {
+          next = { ...row, include: false, duplicate: false, replaces: undefined, note: "Not tracked — skipped, saved as a transfer" };
+        } else if (row.transferAccountId && current.accountId) {
+          const other = ledger.accounts.find((account) => account.id === row.transferAccountId);
+          next = checkTransferRow(row, current.accountId, ledger.months, other?.name ?? "your other account");
+        } else {
+          next = linkReviewTransfers([row], current.accountId)[0];
+        }
+        return next === row ? current : { ...current, rows: current.rows.map((item) => (item.id === id ? next : item)) };
+      });
+    }
   }
 
   // "Keep both": the bank row no longer replaces the entry it was paired with.
@@ -3366,7 +3624,8 @@ function App() {
       if (!current) return current;
       return {
         ...current,
-        rows: current.rows.map((row) => ({ ...row, include })),
+        // An unlinked transfer has nowhere to go, so "select all" leaves it out.
+        rows: current.rows.map((row) => ({ ...row, include: include && !(row.kind === "transfer" && !row.transferAccountId) })),
       };
     });
   }
@@ -3433,6 +3692,26 @@ function App() {
     setToast("Transfer rule removed");
   }
 
+  function saveRuleFromEditor(draft: RuleDraft, applyToPast: boolean) {
+    const editingId = ruleEditor?.ruleId;
+    const timestamp = new Date().toISOString();
+    const preview = saveConditionRule(ledger.categoryRules, draft, timestamp, editingId);
+    const swept = applyToPast ? applyRuleToLedger({ ...ledger, categoryRules: preview.rules }, preview.rule) : { applied: 0 };
+    offerUndo();
+    updateLedger((current) => {
+      const saved = saveConditionRule(current.categoryRules, draft, timestamp, editingId ?? preview.rule.id);
+      const next = { ...current, categoryRules: saved.rules };
+      return applyToPast ? applyRuleToLedger(next, saved.rule).state : next;
+    });
+    setRuleEditor(null);
+    setToast(
+      swept.applied
+        ? `Rule saved · ${swept.applied} earlier transaction${swept.applied === 1 ? "" : "s"} sorted`
+        : "Rule saved · it will sort future imports",
+    );
+    track("rule_saved", { created: !editingId, conditions: draft.conditions.length, applied: swept.applied });
+  }
+
   function removeCategoryRule(id: string) {
     offerUndo();
     updateLedger((current) => ({
@@ -3444,11 +3723,23 @@ function App() {
 
   function confirmCsvImport() {
     if (!importReview) return;
-    const rowsToImport = importReview.rows.filter((row) => row.include && row.kind !== "transfer");
+    const importAccountId = importReview.accountId;
+    // A YNAB row carries its own account; every other import puts all rows in the review's one.
+    const rowAccount = (row: CsvImportRow) => row.accountId ?? importAccountId;
+    const ynabDrafts = importReview.ynab?.accounts ?? [];
+    // Rows on a YNAB account left out of the import go to no account rather than a missing one.
+    const keptAccount = (id: string | undefined) => (id && ynabDrafts.some((draft) => draft.id === id && !draft.include && !draft.matchExistingId) ? undefined : id);
+    // Transfers linked to another of the user's accounts import (and move both balances).
+    const isLinkedTransfer = (row: CsvImportRow) =>
+      row.kind === "transfer" && Boolean(keptAccount(row.transferAccountId)) && Boolean(keptAccount(rowAccount(row)));
+    const rowsToImport = importReview.rows.filter((row) => row.include && (row.kind !== "transfer" || isLinkedTransfer(row)));
     // Rows flagged as transfers between the user's own accounts: never imported, but their
     // payee patterns are saved so future imports auto-skip them and existing matches are swept.
-    const transferRows = importReview.rows.filter((row) => row.kind === "transfer");
-    if (!rowsToImport.length && !transferRows.length) {
+    // YNAB names transfers by account ("Transfer : Savings") and links them itself, so they teach
+    // no payee rules.
+    const transferRows = importReview.ynab ? [] : importReview.rows.filter((row) => row.kind === "transfer");
+    const newYnabAccounts = ynabDrafts.filter((draft) => draft.include).length;
+    if (!rowsToImport.length && !transferRows.length && !newYnabAccounts) {
       setToast("No transactions selected");
       return;
     }
@@ -3456,7 +3747,9 @@ function App() {
     const batchId = createId("batch");
     const importedAt = new Date().toISOString();
     const transactionRefs: ImportedTransactionRef[] = [];
-    const replacedCount = new Set(rowsToImport.filter((row) => replacedEntryFor(ledger.months, row)).map((row) => row.replaces!.entryId)).size;
+    const replacedCount = new Set(
+      rowsToImport.filter((row) => (row.kind === "transfer" ? replacedTransferEntry(ledger.months, row) : replacedEntryFor(ledger.months, row))).map((row) => row.replaces!.entryId),
+    ).size;
 
     updateLedger((current) => {
       let months = { ...current.months };
@@ -3464,9 +3757,12 @@ function App() {
       // the bank row takes their place, so the month counts it once.
       const replaced = new Map<string, NonNullable<CsvImportRow["replaces"]>>();
 
+      // YNAB accounts first, so rows and transfers can point at them.
+      const accounts = ynabDrafts.length ? applyYnabAccounts(current.accounts, ynabDrafts, pickAccountColor, getMonthKey()) : current.accounts;
+      const byId = new Map(accounts.map((account) => [account.id, account]));
       rowsToImport.forEach((row, index) => {
         const month = months[row.monthKey] ?? seedMonthFromPrevious();
-        const planned = replacedEntryFor(current.months, row);
+        const planned = row.kind === "transfer" ? replacedTransferEntry(current.months, row) : replacedEntryFor(current.months, row);
         const imported: ImportedTransactionMeta = {
           batchId,
           fileName: importReview.fileName,
@@ -3484,6 +3780,45 @@ function App() {
         const repeats = planned ? Boolean(planned.seededFrom) || planned.recurring !== false : false;
         const keptApart = row.keptApartFrom ? [row.keptApartFrom] : undefined;
 
+        if (isLinkedTransfer(row)) {
+          // Stored the same way whichever statement it came from (transferLinks.ts).
+          const shape = transferShape(transferLeg(row, keptAccount(rowAccount(row))!, row.transferAccountId!), byId);
+          const name = row.name.trim() || row.description;
+          if (shape.kind === "income") {
+            const entry: IncomeEntry = {
+              id: createId("income"),
+              source: name,
+              amount: Math.abs(row.amount),
+              color: row.color || colors[index % colors.length],
+              recurring: repeats,
+              date: row.date,
+              imported,
+              accountId: shape.accountId,
+              fromAccountId: shape.fromAccountId,
+              categorySource: row.categorySource,
+            };
+            months[row.monthKey] = { ...month, incomes: [...month.incomes, entry] };
+            transactionRefs.push({ monthKey: row.monthKey, entryId: entry.id, kind: "income" });
+          } else {
+            const entry: ExpenseEntry = {
+              id: createId("expense"),
+              name,
+              amount: Math.abs(row.amount),
+              category: "Transfers",
+              color: row.color || colors[(index + 2) % colors.length],
+              recurring: repeats,
+              date: row.date,
+              imported,
+              accountId: shape.accountId,
+              toAccountId: shape.toAccountId,
+              categorySource: row.categorySource,
+            };
+            months[row.monthKey] = { ...month, expenses: [...month.expenses, entry] };
+            transactionRefs.push({ monthKey: row.monthKey, entryId: entry.id, kind: "expense" });
+          }
+          return;
+        }
+
         if (row.kind === "income") {
           const entry: IncomeEntry = {
             id: createId("income"),
@@ -3494,9 +3829,10 @@ function App() {
             recurring: repeats,
             date: row.date,
             imported,
-            accountId: importReview.accountId,
+            accountId: keptAccount(rowAccount(row)),
             categorySource: row.categorySource,
             keptApart,
+            ...carriedTags(row, planned),
           };
           months[row.monthKey] = {
             ...month,
@@ -3516,11 +3852,12 @@ function App() {
           recurring: repeats,
           date: row.date,
           imported,
-          debtAccountId: row.kind === "debt-payment" ? row.debtAccountId : undefined,
+          debtAccountId: row.kind === "debt-payment" ? keptAccount(row.debtAccountId) : undefined,
           toAccountId: planned && "toAccountId" in planned ? planned.toAccountId : undefined,
-          accountId: importReview.accountId,
+          accountId: keptAccount(rowAccount(row)),
           categorySource: row.categorySource,
           keptApart,
+          ...carriedTags(row, planned),
         };
         months[row.monthKey] = {
           ...month,
@@ -3554,6 +3891,7 @@ function App() {
 
       return {
         ...current,
+        accounts,
         months: swept.months,
         categoryRules: nextRules,
         importBatches,
@@ -3595,6 +3933,7 @@ function App() {
     });
 
     const parts: string[] = [];
+    if (newYnabAccounts) parts.push(`${newYnabAccounts} account${newYnabAccounts === 1 ? "" : "s"} from YNAB`);
     if (rowsToImport.length) parts.push(`Imported ${rowsToImport.length} transaction${rowsToImport.length === 1 ? "" : "s"}`);
     if (replacedCount) parts.push(`replaced ${replacedCount} you already had`);
     if (transferRows.length) parts.push(`saved ${transferRows.length} transfer rule${transferRows.length === 1 ? "" : "s"}`);
@@ -3805,7 +4144,7 @@ function App() {
             amount,
             color: colors[month.incomes.length % colors.length],
             recurring: true,
-            date: newEntryDate(),
+            ...newEntryTiming(),
             accountId: guessAccountId(ledger, "income", source),
           },
         ],
@@ -3962,6 +4301,50 @@ function App() {
             )}
           </article>
         );
+      case "budgets": {
+        const statuses = monthBudgetStatuses(ledger, ledger.selectedMonth);
+        const over = statuses.filter((status) => status.remaining < 0).length;
+        return (
+          <article className="miniPanel categoryPanel budgetsPanel">
+            <PanelTitle
+              title="Budgets"
+              icon={<PiggyBank size={16} />}
+              action={statuses.length ? <span className={over ? "budgetsSummary danger" : "budgetsSummary"}>{over ? `${over} over` : "On track"}</span> : undefined}
+            />
+            <div className="categoryList budgetList">
+              {statuses.length ? (
+                statuses.slice(0, 6).map((status) => {
+                  const fill = status.available > 0 ? Math.min(100, ((status.spent + status.planned) / status.available) * 100) : 100;
+                  return (
+                    <button
+                      type="button"
+                      className="budgetRow"
+                      key={status.budgetId}
+                      onClick={() => setActiveView("ledger")}
+                      aria-label={`${status.category}: ${ledger.privacyMode ? `${Math.round(status.ratio * 100)}% used` : status.remaining >= 0 ? `${moneyFormatter.format(status.remaining)} left of ${moneyFormatter.format(status.available)}` : `${moneyFormatter.format(-status.remaining)} over ${moneyFormatter.format(status.available)}`}. Open the ledger`}
+                    >
+                      <span className="budgetRowName">{status.category}</span>
+                      <strong className={`${status.tone}${ledger.privacyMode ? " masked" : ""}`}>
+                        {status.remaining >= 0 ? `${moneyFormatter.format(status.remaining)} left` : `${moneyFormatter.format(-status.remaining)} over`}
+                      </strong>
+                      <span className={`categoryBudgetBar ${status.tone}`} aria-hidden="true">
+                        <i style={{ width: `${fill}%` }} />
+                      </span>
+                    </button>
+                  );
+                })
+              ) : (
+                <EmptyState
+                  icon={<PiggyBank size={18} />}
+                  title="No budgets yet"
+                  text="In the Ledger, hover a category and choose the piggy bank to give it a monthly budget."
+                  onAction={() => setActiveView("ledger")}
+                />
+              )}
+            </div>
+          </article>
+        );
+      }
       case "categories":
         return (
           <article className="miniPanel categoryPanel">
@@ -4216,7 +4599,7 @@ function App() {
         ref={csvInputRef}
         className="hiddenFile"
         type="file"
-        accept="text/csv,.csv,.ofx,.qfx,.qif,.txt,application/pdf,.pdf"
+        accept="text/csv,.csv,.ofx,.qfx,.qif,.xml,text/xml,application/xml,.txt,application/pdf,.pdf"
         aria-label="Import a bank statement file"
         onChange={(event) => {
           const file = event.currentTarget.files?.[0];
@@ -4229,7 +4612,7 @@ function App() {
           <div className="dropOverlayCard">
             <Upload size={26} />
             <strong>Drop your statement to import it</strong>
-            <span>CSV, OFX, QIF or PDF. It stays on this device.</span>
+            <span>CSV, OFX, QIF, CAMT or PDF. It stays on this device.</span>
           </div>
         </div>
       )}
@@ -4533,10 +4916,14 @@ function App() {
                 ref={searchInputRef}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search transactions..."
+                placeholder="Search transactions or #tags..."
                 aria-label="Search transactions"
+                list="ledger-tag-suggestions"
                 aria-keyshortcuts={SHORTCUTS.search.aria}
               />
+              <datalist id="ledger-tag-suggestions">
+                {query.startsWith("#") && allTags(ledger.months).slice(0, 12).map(({ tag }) => <option key={tag} value={`#${tag}`} />)}
+              </datalist>
             </label>
           )}
 
@@ -4740,6 +5127,23 @@ function App() {
                 />
               )}
 
+              {/* One new prompt at a time: What's new waits while widget suggestions are showing. */}
+              {whatsNew.length > 0 && layoutEditing !== "dashboard" && (widgetRecsRetired || widgetRecs.length === 0) && (
+                <WhatsNewCard
+                  features={whatsNew}
+                  onShow={(feature) => {
+                    seeWhatsNew([feature.id]);
+                    track("whats_new", { action: "show", id: feature.id });
+                    setActiveView(feature.whatsNew.view);
+                    spotlight(feature.whatsNew.target);
+                  }}
+                  onDismiss={() => {
+                    seeWhatsNew(whatsNew.map((feature) => feature.id));
+                    track("whats_new", { action: "dismiss" });
+                  }}
+                />
+              )}
+
               {!widgetRecsRetired && layoutEditing !== "dashboard" && widgetRecs.length > 0 && (
                 <section className="widgetRecs" aria-label="Suggested widgets">
                   <div className="widgetRecsHead">
@@ -4799,6 +5203,32 @@ function App() {
 
           {activeView === "ledger" && (
             <section className="viewStack" aria-label="Ledger">
+              {tagSummary && (
+                <div className="tagSummary" role="status">
+                  <Hash size={15} aria-hidden="true" />
+                  <span>
+                    <strong>#{tagSummary.tag}</strong>{" "}
+                    {tagSummary.count ? (
+                      <>
+                        {tagSummary.count} transaction{tagSummary.count === 1 ? "" : "s"} across {tagSummary.months.length} month
+                        {tagSummary.months.length === 1 ? "" : "s"}:{" "}
+                        <b className={ledger.privacyMode ? "masked" : undefined}>{moneyFormatter.format(tagSummary.spent)}</b> spent
+                        {tagSummary.received > 0 && (
+                          <>
+                            , <b className={ledger.privacyMode ? "masked" : undefined}>{moneyFormatter.format(tagSummary.received)}</b> in
+                          </>
+                        )}
+                        . Showing {formatMonth(ledger.selectedMonth)}.
+                      </>
+                    ) : (
+                      "isn't on any transaction yet. Add it to a name, like “Hotel #" + tagSummary.tag + "”."
+                    )}
+                  </span>
+                  <button className="linkButton" type="button" onClick={() => setQuery("")}>
+                    Clear
+                  </button>
+                </div>
+              )}
               <div className="pageHeader">
                 <div>
                   <h2>Ledger</h2>
@@ -4814,7 +5244,7 @@ function App() {
                       track("ledger_import_click", {});
                       csvInputRef.current?.click();
                     }}
-                    title="Import a CSV, OFX, QIF or PDF bank statement. You can also drop the file anywhere on the page."
+                    title="Import a CSV, OFX, QIF, CAMT (XML) or PDF bank statement. You can also drop the file anywhere on the page."
                   >
                     <Upload size={15} />
                     Import
@@ -4915,6 +5345,36 @@ function App() {
                 )}
               </div>
 
+              {(() => {
+                const due = duePlans(ledger);
+                if (!due.length || duePlansDismissed === isoToday()) return null;
+                const otherMonths = [...new Set(due.map((plan) => plan.monthKey))].filter((key) => key !== ledger.selectedMonth).sort();
+                const monthsLabel = otherMonths.length
+                  ? [...new Set(due.map((plan) => plan.monthKey))].sort().map((key) => formatMonth(key).replace(/ \d{4}$/, "")).join(", ").replace(/, ([^,]*)$/, " and $1")
+                  : undefined;
+                return (
+                  <DuePlansCard
+                    plans={due}
+                    monthsLabel={monthsLabel}
+                    onMarkAll={() => {
+                      updateLedger((current) => markPlansPaid(current, duePlans(current)));
+                      track("plan_marked_paid", { scope: "all" });
+                      setToast(due.length === 1 ? "Marked as paid" : `${due.length} marked as paid`);
+                    }}
+                    onAlways={() => setAutoConfirmPlans(true)}
+                    onDismiss={() => {
+                      const today = isoToday();
+                      setDuePlansDismissed(today);
+                      try {
+                        localStorage.setItem(DUE_PLANS_DISMISSED_KEY, today);
+                      } catch {
+                        // Storage unavailable; the card returns next load.
+                      }
+                    }}
+                  />
+                );
+              })()}
+
               {statementNotify === null &&
                 ledger.importBatches.length > 0 &&
                 notificationsSupported() &&
@@ -4965,6 +5425,8 @@ function App() {
                             key={income.id}
                             income={income}
                             account={accountById.get(income.accountId ?? "")}
+                            {...entryTiming(income)}
+                            onMarkPaid={() => markEntryPaid("income", income.id)}
                             onCycleAccount={() => cycleEntryAccount("income", income.id)}
                             privacy={ledger.privacyMode}
                             symbol={currencySymbol}
@@ -5126,6 +5588,8 @@ function App() {
                           group.category && dropPreview?.type === "category" && dropPreview.category === group.category,
                         );
                         const categoryCollapsed = Boolean(group.category && collapsedCategories.has(group.category));
+                        const categoryBudget = group.category ? findBudget(ledger.categoryBudgets, group.category) : undefined;
+                        const budgetStatus = categoryBudget ? categoryBudgetStatus(categoryBudget, ledger.months, ledger.selectedMonth) : null;
 
                         return (
                           <div
@@ -5160,9 +5624,29 @@ function App() {
                                     if (event.key === "Enter") event.currentTarget.blur();
                                   }}
                                 />
-                                <em>{group.items.length} {group.items.length === 1 ? "expense" : "expenses"}</em>
+                                <em>
+                                  {group.items.length} {group.items.length === 1 ? "expense" : "expenses"}
+                                  {budgetStatus && (
+                                    <span className={`categoryBudgetLeft ${budgetStatus.tone}${ledger.privacyMode ? " masked" : ""}`}>
+                                      {" · "}
+                                      {budgetStatus.remaining >= 0
+                                        ? `${moneyFormatter.format(budgetStatus.remaining)} of ${moneyFormatter.format(budgetStatus.available)} left`
+                                        : `${moneyFormatter.format(-budgetStatus.remaining)} over ${moneyFormatter.format(budgetStatus.available)}`}
+                                    </span>
+                                  )}
+                                </em>
                                 <b className={ledger.privacyMode ? "masked" : ""}>{moneyFormatter.format(group.total)}</b>
                                 <span className="categoryActions">
+                                  <button
+                                    className={categoryBudget ? "categoryBudgetButton active" : "categoryBudgetButton"}
+                                    type="button"
+                                    onClick={(event) => openBudgetEditor(group.category, event.currentTarget)}
+                                    aria-label={categoryBudget ? `Edit ${group.category} budget` : `Set a budget for ${group.category}`}
+                                    aria-haspopup="dialog"
+                                    title={categoryBudget ? "Edit budget" : "Set a budget"}
+                                  >
+                                    <PiggyBank size={15} />
+                                  </button>
                                   <button
                                     className="categoryCollapseButton"
                                     type="button"
@@ -5182,6 +5666,30 @@ function App() {
                                     <Trash2 size={14} />
                                   </button>
                                 </span>
+                                {budgetStatus && budgetStatus.available > 0 && (
+                                  <span
+                                    className={`categoryBudgetBar ${budgetStatus.tone}`}
+                                    role="meter"
+                                    aria-label={`${group.category} budget`}
+                                    aria-valuemin={0}
+                                    aria-valuemax={100}
+                                    aria-valuenow={Math.round(Math.min(budgetStatus.ratio, 1) * 100)}
+                                    aria-valuetext={ledger.privacyMode ? `${Math.round(budgetStatus.ratio * 100)}% used` : `${moneyFormatter.format(budgetStatus.spent + budgetStatus.planned)} of ${moneyFormatter.format(budgetStatus.available)} used`}
+                                  >
+                                    <i style={{ width: `${Math.min(100, (budgetStatus.spent / budgetStatus.available) * 100)}%` }} />
+                                    <i
+                                      className="planned"
+                                      style={{ width: `${Math.max(0, Math.min(100, ((budgetStatus.spent + budgetStatus.planned) / budgetStatus.available) * 100) - Math.min(100, (budgetStatus.spent / budgetStatus.available) * 100))}%` }}
+                                    />
+                                  </span>
+                                )}
+                                {budgetStatus && (
+                                  <span className={`categoryBudgetCaption ${budgetStatus.tone}${ledger.privacyMode ? " masked" : ""}`} aria-hidden="true">
+                                    {budgetStatus.remaining >= 0
+                                      ? `${moneyFormatter.format(budgetStatus.remaining)} of ${moneyFormatter.format(budgetStatus.available)} left`
+                                      : `${moneyFormatter.format(-budgetStatus.remaining)} over ${moneyFormatter.format(budgetStatus.available)}`}
+                                  </span>
+                                )}
                               </div>
                             )}
                             {!categoryCollapsed && group.items.map((expense) => {
@@ -5197,6 +5705,8 @@ function App() {
                                   key={expense.id}
                                   expense={expense}
                                   account={accountById.get(expense.accountId ?? "")}
+                                  {...entryTiming(expense)}
+                                  onMarkPaid={() => markEntryPaid("expense", expense.id)}
                                   onCycleAccount={() => cycleEntryAccount("expense", expense.id)}
                                   privacy={ledger.privacyMode}
                                   formatter={moneyFormatter}
@@ -5666,11 +6176,11 @@ function App() {
                     <div className="dataAction">
                       <Upload size={20} />
                       <h3>Import data</h3>
-                      <p>Review bank transactions from a CSV, OFX, QIF or PDF statement, or restore a previous JSON backup.</p>
+                      <p>Review bank transactions from a CSV, OFX, QIF, CAMT (XML) or PDF statement, or a YNAB export, or restore a previous JSON backup.</p>
                       <div className="buttonRow">
                         <button className="commandButton" type="button" onClick={() => csvInputRef.current?.click()}>
                           <FileSpreadsheet size={16} />
-                          Import CSV / OFX / QIF / PDF
+                          Import a statement
                         </button>
                         <button className="commandButton" type="button" onClick={() => void importFromClipboard()}>
                           <ClipboardPaste size={16} />
@@ -5721,6 +6231,7 @@ function App() {
                 </article>
 
               <div className="settingsRow">
+                <div className="settingsStack">
                   <MonthlyReminderPanel
                     bankSlug={bankSlug}
                     onBankChange={setBankSlug}
@@ -5739,11 +6250,14 @@ function App() {
                         : undefined
                     }
                   />
+                </div>
+                <div className="settingsStack">
+                  <PlanSettingsPanel autoConfirm={Boolean(ledger.autoConfirmPlans)} onChange={setAutoConfirmPlans} />
               <article className="settingsPanel transferRulesPanel">
                 <PanelTitle title="Transfer rules" icon={<Repeat size={17} />} />
                 <p className="panelSubcopy">
-                  Money moving between your own accounts isn’t income or spending. Mark a payee as a transfer during import — or add one
-                  here — and it’s skipped on every future import and removed from your ledger.
+                  Money moving between your own accounts. Mark a payee as a transfer during import and pick the other account: both
+                  balances move, and the next statement links it for you. A payee with no account picked is skipped on future imports.
                 </p>
                 <div className="transferRuleAdd">
                   <input
@@ -5765,7 +6279,10 @@ function App() {
                     items={[...transferRules].sort((a, b) => b.createdAt.localeCompare(a.createdAt))}
                     renderItem={(rule) => (
                       <li key={rule.id}>
-                        <span>{rule.pattern}</span>
+                        <span>
+                          {rule.pattern}
+                          {rule.transferAccountId && accountNameById.get(rule.transferAccountId) ? ` ↔ ${accountNameById.get(rule.transferAccountId)}` : ""}
+                        </span>
                         <button
                           className="iconButton"
                           type="button"
@@ -5783,28 +6300,57 @@ function App() {
                   </p>
                 )}
               </article>
+                </div>
               </div>
 
               <div className="settingsRow">
               <article className="settingsPanel learnedRulesPanel">
-                <PanelTitle title="Learned category rules" icon={<GraduationCap size={17} />} />
+                <PanelTitle
+                  title="Category rules"
+                  icon={<GraduationCap size={17} />}
+                  action={
+                    <button className="linkButton ruleNewButton" type="button" onClick={() => setRuleEditor({})}>
+                      <Plus size={14} /> New rule
+                    </button>
+                  }
+                />
                 <p className="panelSubcopy">
-                  Created automatically when you correct an imported transaction — future imports matching the pattern get the
-                  category instantly. Delete any rule that misfires; the next correction re-learns it.
+                  Learned when you correct an imported transaction, or made here with conditions like “amount is over £50”. Rules
+                  with conditions are checked first. Delete any rule that misfires; the next correction re-learns it.
                 </p>
                 {learnedRules.length ? (
                   <ShowMoreList
                     items={learnedRules}
                     renderItem={({ rule, matches }) => (
-                      <li key={rule.id}>
-                        <code>{rule.pattern}</code>
+                      <li key={rule.id} className={isPlainRule(rule) ? undefined : "conditionRule"}>
+                        {isPlainRule(rule) ? (
+                          <code>{rule.pattern}</code>
+                        ) : (
+                          <span className="ruleSummary">
+                            {describeRuleConditions(rule, {
+                              formatAmount: (value) => moneyFormatter.format(value),
+                              accountName: (id) => accountNameById.get(id) ?? "a removed account",
+                            })}
+                          </span>
+                        )}
                         <span className="learnedRuleTarget">
                           → {rule.category}
                           {rule.kind === "debt-payment" ? " (debt payment)" : rule.kind === "income" ? " (income)" : ""}
+                          {rule.rename ? `, named “${rule.rename}”` : ""}
                         </span>
                         <em className="learnedRuleMatches">
                           {matches} match{matches === 1 ? "" : "es"}
                         </em>
+                        {rule.kind !== "debt-payment" && (
+                          <button
+                            className="iconButton"
+                            type="button"
+                            aria-label={`Edit rule ${rule.pattern || rule.category}`}
+                            onClick={() => setRuleEditor({ ruleId: rule.id })}
+                          >
+                            <PenLine size={15} />
+                          </button>
+                        )}
                         <button
                           className="iconButton"
                           type="button"
@@ -5817,7 +6363,9 @@ function App() {
                     )}
                   />
                 ) : (
-                  <p className="transferRuleEmpty">No learned rules yet — correct a category on an imported transaction to create one.</p>
+                  <p className="transferRuleEmpty">
+                    No rules yet. Correct a category on an imported transaction, or make one with New rule.
+                  </p>
                 )}
               </article>
               <article className="settingsPanel learnedRulesPanel">
@@ -6070,9 +6618,10 @@ function App() {
         )}
 
         {accountToast && (
-          <div className="statusToast accountToast" role="status" aria-live="polite" key={accountToast.stamp}>
+          <div className={accountToast.note ? "statusToast accountToast hasNote" : "statusToast accountToast"} role="status" aria-live="polite" key={accountToast.stamp}>
             <span className="accountToastDot" style={{ background: accountToast.color }} />
             {accountToast.name}
+            {accountToast.note && <small>{accountToast.note}</small>}
           </div>
         )}
 
@@ -6083,7 +6632,34 @@ function App() {
             debtAccounts={ledger.accounts.filter((account) => account.accountClass === "debt")}
             accounts={ledger.accounts}
             formatter={moneyFormatter}
-            onAccountChange={(accountId) => setImportReview((current) => (current ? { ...current, accountId } : current))}
+            onAccountChange={(accountId) =>
+              setImportReview((current) =>
+                current
+                  ? {
+                      ...current,
+                      accountId,
+                      // A transfer to the account now being imported is not a transfer to itself.
+                      rows: linkReviewTransfers(
+                        reapplyAccountRules(
+                          current.rows.map((row) => (row.kind === "transfer" && row.transferAccountId === accountId ? { ...row, transferAccountId: undefined, include: false } : row)),
+                          ledger.categoryRules,
+                          accountId,
+                        ),
+                        accountId,
+                      ),
+                    }
+                  : current,
+              )
+            }
+            transferAccounts={transferAccountChoices(ledger.accounts, importReview.accountId)}
+            onYnabAccountChange={(id, patch) =>
+              setImportReview((current) =>
+                current?.ynab
+                  ? { ...current, ynab: { accounts: current.ynab.accounts.map((draft) => (draft.id === id ? { ...draft, ...patch } : draft)) } }
+                  : current,
+              )
+            }
+            privacy={ledger.privacyMode}
             onClose={() => {
               feedRowMapRef.current = null; // cancelled feed reviews stay staged
               setImportReview(null);
@@ -6095,6 +6671,66 @@ function App() {
             onKeepApart={keepImportRowApart}
             onBulkCategory={applyImportCategoryToIncluded}
             onConfirm={confirmCsvImport}
+          />
+        )}
+
+        {ynabPlan && (
+          <Suspense fallback={null}>
+            <YnabPlanDialog
+              plan={ynabPlan}
+              formatter={moneyFormatter}
+              budgeted={(ledger.categoryBudgets ?? []).map((budget) => budget.category)}
+              onApply={applyYnabPlan}
+              onClose={() => setYnabPlan(null)}
+            />
+          </Suspense>
+        )}
+
+        {ruleEditor && (
+          <Suspense fallback={null}>
+            <RuleEditor
+              rule={ruleEditor.ruleId ? ledger.categoryRules.find((rule) => rule.id === ruleEditor.ruleId) : undefined}
+              initialName={ruleEditor.initialName}
+              initialCategory={ruleEditor.initialCategory}
+              expenseCategories={importCategoryOptions.filter((name) => !["Income", "Transfers", "Unsorted"].includes(name))}
+              incomeCategories={Array.from(new Set(["Income", "Salary", ...Object.values(ledger.months).flatMap((month) => month.incomes.map((income) => income.category ?? "").filter(Boolean))]))}
+              accounts={ledger.accounts}
+              symbol={currencySymbol}
+              countMatches={(draft) => countRuleMatches(ledger, saveConditionRule([], draft, "", "preview").rule)}
+              onSave={saveRuleFromEditor}
+              onDelete={
+                ruleEditor.ruleId
+                  ? () => {
+                      removeCategoryRule(ruleEditor.ruleId!);
+                      setRuleEditor(null);
+                    }
+                  : undefined
+              }
+              onClose={() => setRuleEditor(null)}
+            />
+          </Suspense>
+        )}
+
+        {budgetEditor && (
+          <CategoryBudgetPopover
+            key={budgetEditor.category}
+            category={budgetEditor.category}
+            budget={findBudget(ledger.categoryBudgets, budgetEditor.category)}
+            status={(() => {
+              const budget = findBudget(ledger.categoryBudgets, budgetEditor.category);
+              return budget ? categoryBudgetStatus(budget, ledger.months, ledger.selectedMonth) : null;
+            })()}
+            suggested={currentMonth.expenses.filter((expense) => expense.category.trim().toLowerCase() === budgetEditor.category.trim().toLowerCase()).reduce((sum, expense) => sum + expense.amount, 0)}
+            monthLabel={formatMonth(ledger.selectedMonth).replace(/ \d{4}$/, "")}
+            symbol={currencySymbol}
+            formatter={moneyFormatter}
+            privacy={ledger.privacyMode}
+            carryLabel={t("Carry what's left over into next month")}
+            x={budgetEditor.x}
+            y={budgetEditor.y}
+            onSave={saveCategoryBudget}
+            onRemove={() => removeBudget(budgetEditor.category)}
+            onClose={() => setBudgetEditor(null)}
           />
         )}
 
@@ -6731,10 +7367,17 @@ function ImportReviewModal({
   onKeepApart,
   onBulkCategory,
   onConfirm,
+  transferAccounts,
+  onYnabAccountChange,
+  privacy,
 }: {
+  onYnabAccountChange: (id: string, patch: Partial<YnabAccountDraft>) => void;
+  privacy: boolean;
   review: ImportReviewState;
   categoryOptions: string[];
   debtAccounts: Account[];
+  // The user's other money accounts a transfer row can be linked to.
+  transferAccounts: Account[];
   accounts: Account[];
   formatter: Intl.NumberFormat;
   onClose: () => void;
@@ -6753,7 +7396,8 @@ function ImportReviewModal({
   const duplicateCount = review.rows.filter((row) => row.duplicate).length;
   const replacingCount = new Set(review.rows.filter((row) => row.include && row.replaces).map((row) => row.replaces!.entryId)).size;
   const totalAmount = review.rows.filter((row) => row.include).reduce((sum, row) => sum + row.amount, 0);
-  const hasErrors = review.errors.length > 0 && review.rows.length === 0;
+  const ynabAccountCount = review.ynab?.accounts.filter((draft) => draft.include).length ?? 0;
+  const hasErrors = review.errors.length > 0 && review.rows.length === 0 && !ynabAccountCount;
 
   // Confidence triage: rows the pipeline is sure about stay out of the way; the
   // user's attention goes only where the system is unsure.
@@ -6772,7 +7416,9 @@ function ImportReviewModal({
       <section className="importModal" role="dialog" aria-modal="true" aria-labelledby="import-review-title">
         <header className="importModalHeader">
           <div>
-            <span className="eyebrow">{review.format === "pdf" ? `PDF statement review${review.bank ? ` · ${review.bank}` : ""}` : "CSV Review"}</span>
+            <span className="eyebrow">
+              {review.format === "pdf" ? `PDF statement review${review.bank ? ` · ${review.bank}` : ""}` : review.format === "ynab" ? "YNAB register review" : "CSV Review"}
+            </span>
             <h2 id="import-review-title">{review.fileName}</h2>
           </div>
           <button className="iconButton" type="button" onClick={onClose} aria-label="Close CSV review">
@@ -6799,6 +7445,12 @@ function ImportReviewModal({
             Net <b className={totalAmount >= 0 ? "positiveText" : "negativeText"}>{formatter.format(totalAmount)}</b>
           </span>
         </div>
+
+        {review.ynab && (
+          <Suspense fallback={null}>
+            <YnabAccountsSection drafts={review.ynab.accounts} formatter={formatter} privacy={privacy} onChange={onYnabAccountChange} />
+          </Suspense>
+        )}
 
         {review.canFlip && review.signInverted && (
           <div className="signFlipBanner" role="status">
@@ -6843,7 +7495,7 @@ function ImportReviewModal({
                   </button>
                 )}
               </div>
-              {accounts.length > 0 && (
+              {accounts.length > 0 && !review.ynab && (
                 <label className="bulkCategoryField importAccountField">
                   <span className="accountToastDot" style={{ background: accounts.find((account) => account.id === review.accountId)?.color }} />
                   <span>All rows go into</span>
@@ -6894,7 +7546,7 @@ function ImportReviewModal({
                     {showAutoRows ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                   </button>
                   {showAutoRows && (
-                    <ImportBucketTable rows={autoRows} formatter={formatter} categoryOptions={categoryOptions} debtAccounts={debtAccounts} onRowChange={onRowChange} onKeepApart={onKeepApart} />
+                    <ImportBucketTable rows={autoRows} formatter={formatter} categoryOptions={categoryOptions} debtAccounts={debtAccounts} transferAccounts={transferAccounts} onRowChange={onRowChange} onKeepApart={onKeepApart} />
                   )}
                 </div>
               )}
@@ -6907,7 +7559,7 @@ function ImportReviewModal({
                       <b>{checkRows.length}</b> probably right — worth a glance
                     </span>
                   </div>
-                  <ImportBucketTable rows={checkRows} formatter={formatter} categoryOptions={categoryOptions} debtAccounts={debtAccounts} onRowChange={onRowChange} onKeepApart={onKeepApart} />
+                  <ImportBucketTable rows={checkRows} formatter={formatter} categoryOptions={categoryOptions} debtAccounts={debtAccounts} transferAccounts={transferAccounts} onRowChange={onRowChange} onKeepApart={onKeepApart} />
                 </div>
               )}
 
@@ -6919,7 +7571,7 @@ function ImportReviewModal({
                       <b>{needsYouRows.length}</b> need you — duplicates and unknowns
                     </span>
                   </div>
-                  <ImportBucketTable rows={needsYouRows} formatter={formatter} categoryOptions={categoryOptions} debtAccounts={debtAccounts} onRowChange={onRowChange} onKeepApart={onKeepApart} />
+                  <ImportBucketTable rows={needsYouRows} formatter={formatter} categoryOptions={categoryOptions} debtAccounts={debtAccounts} transferAccounts={transferAccounts} onRowChange={onRowChange} onKeepApart={onKeepApart} />
                 </div>
               )}
             </div>
@@ -6930,8 +7582,12 @@ function ImportReviewModal({
           <button className="commandButton" type="button" onClick={onClose}>
             Cancel
           </button>
-          <button className="navCta inlineCta" type="button" disabled={selectedCount === 0 || hasErrors} onClick={onConfirm}>
-            {reviewCount > 0 ? `Import ${selectedCount} (review ${reviewCount})` : `Import ${selectedCount}`}
+          <button className="navCta inlineCta" type="button" disabled={(selectedCount === 0 && !ynabAccountCount) || hasErrors} onClick={onConfirm}>
+            {selectedCount === 0 && ynabAccountCount
+              ? `Bring in ${ynabAccountCount} account${ynabAccountCount === 1 ? "" : "s"}`
+              : reviewCount > 0
+                ? `Import ${selectedCount} (review ${reviewCount})`
+                : `Import ${selectedCount}`}
           </button>
         </footer>
       </section>
@@ -6944,6 +7600,7 @@ function ImportBucketTable({
   formatter,
   categoryOptions,
   debtAccounts,
+  transferAccounts,
   onRowChange,
   onKeepApart,
 }: {
@@ -6951,6 +7608,7 @@ function ImportBucketTable({
   formatter: Intl.NumberFormat;
   categoryOptions: string[];
   debtAccounts: Account[];
+  transferAccounts: Account[];
   onRowChange: (id: string, patch: Partial<CsvImportRow>) => void;
   onKeepApart: (id: string) => void;
 }) {
@@ -6975,6 +7633,7 @@ function ImportBucketTable({
             formatter={formatter}
             categoryOptions={categoryOptions}
             debtAccounts={debtAccounts}
+            transferAccounts={transferAccounts}
             onChange={(patch) => onRowChange(row.id, patch)}
             onKeepApart={() => onKeepApart(row.id)}
           />
@@ -6989,6 +7648,7 @@ function ImportReviewTableRow({
   formatter,
   categoryOptions,
   debtAccounts,
+  transferAccounts,
   onChange,
   onKeepApart,
 }: {
@@ -6996,6 +7656,7 @@ function ImportReviewTableRow({
   formatter: Intl.NumberFormat;
   categoryOptions: string[];
   debtAccounts: Account[];
+  transferAccounts: Account[];
   onChange: (patch: Partial<CsvImportRow>) => void;
   onKeepApart: () => void;
 }) {
@@ -7003,7 +7664,13 @@ function ImportReviewTableRow({
     <tr className={`${row.include ? "selected" : ""} ${row.duplicate ? "duplicate" : ""}`}>
       <td>
         <label className="checkCell">
-          <input type="checkbox" checked={row.include} onChange={(event) => onChange({ include: event.target.checked })} aria-label={`Import ${row.description}`} />
+          <input
+            type="checkbox"
+            checked={row.include}
+            disabled={row.kind === "transfer" && !row.transferAccountId}
+            onChange={(event) => onChange({ include: event.target.checked })}
+            aria-label={`Import ${row.description}`}
+          />
         </label>
       </td>
       <td>{formatShortDate(row.date)}</td>
@@ -7047,6 +7714,21 @@ function ImportReviewTableRow({
             {debtAccounts.map((account) => (
               <option key={account.id} value={account.id}>
                 Pays {account.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {row.kind === "transfer" && transferAccounts.length > 0 && (
+          <select
+            className="importDebtAccountSelect"
+            value={row.transferAccountId ?? ""}
+            aria-label={`Other account for ${row.description}`}
+            onChange={(event) => onChange({ transferAccountId: event.target.value })}
+          >
+            <option value="">Not tracked (skip)</option>
+            {transferAccounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                {row.amount < 0 ? "To" : "From"} {account.name}
               </option>
             ))}
           </select>
@@ -7355,18 +8037,48 @@ function Panel({
 }
 
 // The account a transaction belongs to, as a dot in that account's colour. Clicking moves the
-// transaction (and its money) to the next account. Hidden until the user has an account.
-function AccountDot({ account, label, onCycle }: { account?: Account; label: string; onCycle: () => void }) {
+// transaction to the next account, and its money with it. A row that moves no money right now (a
+// plan, a future date, or dated before the account's balance was typed) shows a hollow ring, and
+// the hint says why. Hidden until the user has an account.
+function AccountDot({ account, label, onCycle, uncounted }: { account?: Account; label: string; onCycle: () => void; uncounted?: UncountedReason | null }) {
   if (!account) return <span className="accountDot empty" aria-hidden="true" />;
+  const why = uncounted ? uncountedText(uncounted) : null;
   return (
     <button
-      className="accountDot"
+      className={why ? "accountDot uncounted" : "accountDot"}
       type="button"
-      style={{ background: account.color }}
+      style={{ background: why ? "transparent" : account.color, "--dot-color": account.color } as CSSProperties}
       onClick={onCycle}
-      aria-label={`${label} is in ${account.name}. Move to the next account`}
-      data-tip={`${account.name} · click to change account`}
+      aria-label={`${label} is in ${account.name}${why ? `, ${why}` : ""}. Move to the next account`}
+      data-tip={why ? `${account.name} · ${why}` : `${account.name} · click to change account`}
     />
+  );
+}
+
+function uncountedText(reason: UncountedReason): string {
+  if (reason.kind === "planned") return "planned, moves the balance once paid";
+  if (reason.kind === "future") return `moves the balance on ${formatShortDate(reason.date)}`;
+  return "dated before this balance was set, so already in it";
+}
+
+// A plan's clock, on the row: click it once the money has gone (or arrived).
+type PlanState = { due: boolean; date: string } | null;
+
+function PlanButton({ plan, label, debtName, onMarkPaid }: { plan: NonNullable<PlanState>; label: string; debtName?: string; onMarkPaid: () => void }) {
+  const when = formatShortDate(plan.date);
+  const tip = plan.due
+    ? `Due ${when}. Click once it's paid${debtName ? `, or import your statement` : ""}`
+    : `Planned for ${when}${debtName ? ` from ${debtName}` : ""}. Click to mark it paid`;
+  return (
+    <button
+      className={plan.due ? "iconButton rowAction planButton due" : "iconButton rowAction planButton"}
+      type="button"
+      onClick={onMarkPaid}
+      aria-label={`${label} is ${plan.due ? `due since ${when}` : `planned for ${when}`}. Mark as paid`}
+      data-tip={tip}
+    >
+      <Clock3 size={15} />
+    </button>
   );
 }
 
@@ -7389,9 +8101,15 @@ function IncomeRow({
   onPeek,
   arriveIndex,
   quietAccount,
+  uncounted,
+  plan,
+  onMarkPaid,
 }: {
   income: IncomeEntry;
   account?: Account;
+  uncounted?: UncountedReason | null;
+  plan?: PlanState;
+  onMarkPaid?: () => void;
   onCycleAccount: () => void;
   privacy: boolean;
   symbol: string;
@@ -7428,7 +8146,7 @@ function IncomeRow({
 
   return (
     <div
-      className={`financeRow incomeRow ${dragging ? "dragging" : ""} ${dropClass}${arriveIndex !== undefined ? " rowArrive" : ""}${quietAccount ? " quietAccount" : ""}`}
+      className={`financeRow incomeRow ${plan ? "isPlanned" : ""} ${dragging ? "dragging" : ""} ${dropClass}${arriveIndex !== undefined ? " rowArrive" : ""}${quietAccount ? " quietAccount" : ""}`}
       style={arriveIndex !== undefined ? ({ "--arrive-i": arriveIndex } as CSSProperties) : undefined}
       data-income-id={income.id}
       draggable
@@ -7454,7 +8172,7 @@ function IncomeRow({
       >
         ::
       </button>
-      <AccountDot account={account} label={income.source || "income"} onCycle={onCycleAccount} />
+      <AccountDot account={account} label={income.source || "income"} onCycle={onCycleAccount} uncounted={uncounted} />
       <input
         value={income.source}
         onChange={(event) => onChange({ source: capitalizeFirst(event.target.value) })}
@@ -7471,6 +8189,7 @@ function IncomeRow({
         onChange={(value) => onChange({ amount: Number(value) })}
       />
       <div className="rowActions">
+        {plan && onMarkPaid && <PlanButton plan={plan} label={income.source || "This income"} onMarkPaid={onMarkPaid} />}
         <RecurringToggle
           recurring={income.recurring}
           kind="income"
@@ -7621,9 +8340,15 @@ function ExpenseRow({
   onPeek,
   arriveIndex,
   quietAccount,
+  uncounted,
+  plan,
+  onMarkPaid,
 }: {
   expense: ExpenseEntry;
   account?: Account;
+  uncounted?: UncountedReason | null;
+  plan?: PlanState;
+  onMarkPaid?: () => void;
   onCycleAccount: () => void;
   privacy: boolean;
   formatter: Intl.NumberFormat;
@@ -7667,7 +8392,7 @@ function ExpenseRow({
 
   return (
     <div
-      className={`financeRow expenseRow ${expense.scheduledPayment ? "isPlanned" : ""} ${dragging ? "dragging" : ""} ${grouping ? "groupingSource" : ""} ${dropClass}${arriveIndex !== undefined ? " rowArrive" : ""}${quietAccount ? " quietAccount" : ""}`}
+      className={`financeRow expenseRow ${expense.scheduledPayment || plan ? "isPlanned" : ""} ${dragging ? "dragging" : ""} ${grouping ? "groupingSource" : ""} ${dropClass}${arriveIndex !== undefined ? " rowArrive" : ""}${quietAccount ? " quietAccount" : ""}`}
       style={arriveIndex !== undefined ? ({ "--arrive-i": arriveIndex } as CSSProperties) : undefined}
       data-expense-name={expense.name}
       data-expense-id={expense.id}
@@ -7690,7 +8415,7 @@ function ExpenseRow({
       >
         ::
       </button>
-      <AccountDot account={account} label={expense.name || "expense"} onCycle={onCycleAccount} />
+      <AccountDot account={account} label={expense.name || "expense"} onCycle={onCycleAccount} uncounted={uncounted} />
       <input
         value={expense.name}
         onChange={(event) => onChange({ name: capitalizeFirst(event.target.value) })}
@@ -7708,7 +8433,8 @@ function ExpenseRow({
       />
       <span className={privacy ? "rowTotal masked" : "rowTotal"}>{formatter.format(expense.amount)}</span>
       <div className="rowActions">
-        {expense.scheduledPayment && (
+        {plan && onMarkPaid && <PlanButton plan={plan} label={expense.name || "This expense"} debtName={expense.debtAccountId ? linkedAccountName : undefined} onMarkPaid={onMarkPaid} />}
+        {expense.scheduledPayment && !plan && (
           <span
             className="plannedBadge"
             aria-label={`Planned from ${linkedAccountName ?? "your debt account"}. Your real payment replaces it when you import your statement, or type the amount you paid.`}
@@ -7719,6 +8445,11 @@ function ExpenseRow({
         )}
         {/* A planned row always repeats (it comes from the account), and its clock already names
             the account, so it shows neither the link badge nor the repeat toggle. */}
+        {(expense.tags ?? []).filter((tag) => !parseTags(expense.name).includes(tag)).slice(0, 2).map((tag) => (
+          <span key={tag} className="tagChip">
+            #{tag}
+          </span>
+        ))}
         {savingsAccountName && (
           <span
             className="debtLinkBadge"
@@ -8795,6 +9526,7 @@ function importSourceOf(fileName: string): ImportFormat {
   const lower = fileName.toLowerCase();
   if (lower.endsWith(".ofx") || lower.endsWith(".qfx")) return "ofx";
   if (lower.endsWith(".qif")) return "qif";
+  if (lower.endsWith(".xml")) return "camt";
   if (lower.endsWith(".pdf")) return "pdf";
   return "csv";
 }
@@ -8837,7 +9569,9 @@ function learnCategoryRule(
   if (!pattern) return { state, retroactivelyApplied: 0 };
 
   const timestamp = new Date().toISOString();
-  const rules = new Map(state.categoryRules.map((rule) => [rule.pattern, rule]));
+  // Rules with conditions are the person's own work: learning never replaces them.
+  const conditionRules = state.categoryRules.filter((rule) => !isPlainRule(rule));
+  const rules = new Map(state.categoryRules.filter(isPlainRule).map((rule) => [rule.pattern, rule]));
   const existing = rules.get(pattern);
   rules.set(pattern, {
     id: existing?.id ?? createId("rule"),
@@ -8875,14 +9609,15 @@ function learnCategoryRule(
   );
 
   return {
-    state: { ...state, categoryRules: Array.from(rules.values()).slice(-120), months },
+    state: { ...state, categoryRules: [...conditionRules, ...Array.from(rules.values()).slice(-120)], months },
     retroactivelyApplied,
   };
 }
 
 // Add or refresh a "transfer between my accounts" rule keyed by its merchant pattern.
 function upsertTransferRule(rules: CategoryRule[], pattern: string, timestamp: string): CategoryRule[] {
-  const map = new Map(rules.map((rule) => [rule.pattern, rule]));
+  const conditionRules = rules.filter((rule) => !isPlainRule(rule));
+  const map = new Map(rules.filter(isPlainRule).map((rule) => [rule.pattern, rule]));
   const existing = map.get(pattern);
   map.set(pattern, {
     id: existing?.id ?? createId("rule"),
@@ -8892,7 +9627,7 @@ function upsertTransferRule(rules: CategoryRule[], pattern: string, timestamp: s
     createdAt: existing?.createdAt ?? timestamp,
     updatedAt: timestamp,
   });
-  return Array.from(map.values());
+  return [...conditionRules, ...Array.from(map.values())];
 }
 
 // Remove every ledger entry whose description matches a saved transfer rule. Returns the
@@ -8922,13 +9657,21 @@ function sweepTransferEntries(
   let removed = 0;
   const next: Record<string, MonthBudget> = {};
   for (const [monthKey, month] of Object.entries(months)) {
+    // Only bank rows that are not linked to one of the user's accounts: a typed row, or a transfer
+    // that already moves money between two accounts, is never swept.
+    const sweeps = (entry: IncomeEntry | ExpenseEntry, label: string) =>
+      Boolean(entry.imported) &&
+      !("toAccountId" in entry && entry.toAccountId) &&
+      !("debtAccountId" in entry && entry.debtAccountId) &&
+      !("fromAccountId" in entry && entry.fromAccountId) &&
+      (isTransferDescription(entry.imported!.originalDescription || label, transferRules) || isTransferDescription(label, transferRules));
     const incomes = month.incomes.filter((income) => {
-      const hit = isTransferDescription(income.source, transferRules);
+      const hit = sweeps(income, income.source);
       if (hit) removed += 1;
       return !hit;
     });
     const expenses = month.expenses.filter((expense) => {
-      const hit = isTransferDescription(expense.name, transferRules);
+      const hit = sweeps(expense, expense.name);
       if (hit) removed += 1;
       return !hit;
     });
@@ -8941,9 +9684,13 @@ function sweepTransferEntries(
 }
 
 function mergeCategoryRules(existingRules: CategoryRule[], importedRows: CsvImportRow[], timestamp: string): CategoryRule[] {
-  const rules = new Map(existingRules.map((rule) => [rule.pattern, rule]));
+  const conditionRules = existingRules.filter((rule) => !isPlainRule(rule));
+  const rules = new Map(existingRules.filter(isPlainRule).map((rule) => [rule.pattern, rule]));
 
   importedRows.forEach((row) => {
+    // A row a rule with conditions decided teaches nothing: "Amazon over £500 is Household" must
+    // not become "Amazon is Household". Changing its category makes it the person's (source user).
+    if (row.ruleId && row.categorySource !== "user") return;
     const pattern = buildRulePattern(row.description);
     const category = row.category.trim();
     if (!pattern || !category || category === "Unsorted") return;
@@ -8956,12 +9703,14 @@ function mergeCategoryRules(existingRules: CategoryRule[], importedRows: CsvImpo
       kind: row.kind,
       // Remember which debt account this payee pays so future imports auto-link.
       debtAccountId: row.kind === "debt-payment" ? row.debtAccountId ?? existing?.debtAccountId : undefined,
+      // And which of the user's accounts a transfer payee moves money to or from.
+      transferAccountId: row.kind === "transfer" ? (row.transferAccountId === "" ? undefined : row.transferAccountId ?? existing?.transferAccountId) : undefined,
       createdAt: existing?.createdAt ?? timestamp,
       updatedAt: timestamp,
     });
   });
 
-  return Array.from(rules.values()).slice(-120);
+  return [...conditionRules, ...Array.from(rules.values()).slice(-120)];
 }
 
 function removeImportBatchFromState(state: LedgerState, batchId: string): LedgerState {

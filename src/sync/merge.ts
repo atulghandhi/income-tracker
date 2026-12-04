@@ -28,7 +28,7 @@ type Special = (base: unknown, local: unknown, remote: unknown) => unknown;
 const IMPORT_BATCH_CAP = 25;
 
 // Root keys holding collections merged per entity; everything else at the root is a field.
-const COLLECTION_KEYS = new Set(["months", "goals", "accounts", "categoryRules", "nameRules", "importBatches"]);
+const COLLECTION_KEYS = new Set(["months", "goals", "accounts", "categoryRules", "nameRules", "categoryBudgets", "importBatches"]);
 
 // Month and kind travel with a transaction as pseudo-fields, so moving an entry to
 // another month (a date edit) merges like any other edit.
@@ -37,8 +37,9 @@ const KIND_FIELD = "__kind";
 
 const TRANSACTION_GROUPS = [
   ["date", MONTH_FIELD],
-  // Editing a scheduled payment's amount confirms it as the real payment.
-  ["amount", "scheduledPayment"],
+  // Editing a scheduled payment's amount confirms it as the real payment. A split's parts add up
+  // to its amount, so the two always come from the same device.
+  ["amount", "scheduledPayment", "splits"],
 ];
 
 const ACCOUNT_GROUPS = [
@@ -83,6 +84,14 @@ export function mergeLedgerStates(
 
   const categoryRules = mergeCollection(base?.categoryRules, local.categoryRules, remote.categoryRules, (b, l, r) => mergeFields(b, l, r));
   const nameRules = mergeCollection(base?.nameRules ?? [], local.nameRules ?? [], remote.nameRules ?? [], (b, l, r) => mergeFields(b, l, r));
+  // Budgets by id; single-month overrides merge month by month, so two devices adjusting
+  // different months both keep their change. Absent on both sides stays absent.
+  const hasBudgets = Boolean(local.categoryBudgets || remote.categoryBudgets);
+  const categoryBudgets = hasBudgets
+    ? mergeCollection(base?.categoryBudgets ?? [], local.categoryBudgets ?? [], remote.categoryBudgets ?? [], (b, l, r) =>
+        mergeFields(b, l, r, [], { overrides: mergeObjectFields }),
+      )
+    : undefined;
 
   const importBatches = mergeCollection(base?.importBatches, local.importBatches, remote.importBatches, (b, l, r) =>
     mergeFields(b, l, r, [], { transactionRefs: mergeSet }),
@@ -113,6 +122,7 @@ export function mergeLedgerStates(
     accounts,
     categoryRules,
     nameRules,
+    ...(categoryBudgets ? { categoryBudgets } : {}),
     importBatches,
   } as unknown as LedgerState;
 }

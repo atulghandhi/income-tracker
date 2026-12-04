@@ -226,6 +226,16 @@ const WIDGETS: WidgetDefinition[] = [
     sizes: ["s", "m"],
   },
   {
+    id: "budgets",
+    title: { GB: "Budgets", US: "Budgets" },
+    description: {
+      GB: "Each category's budget this month, closest to its limit first.",
+      US: "Each category's budget this month, closest to its limit first.",
+    },
+    defaultSize: "m",
+    sizes: ["s", "m", "l"],
+  },
+  {
     id: "annual",
     title: { GB: "Annual projection", US: "Annual projection" },
     description: { GB: "The year ahead from this month's plan.", US: "The year ahead from this month's plan." },

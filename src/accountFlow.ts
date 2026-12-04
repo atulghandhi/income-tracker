@@ -1,20 +1,25 @@
 import type { Account, ExpenseEntry, IncomeEntry, LedgerState, MonthBudget } from "./types";
 
 // Every ledger transaction belongs to the account the money moved through: where an expense was
-// paid from, or where income landed. That account's balance moves with it.
+// paid from, or where income landed. That account's balance moves with it. This file is the only
+// place a balance moves (see docs/PLANNED_VS_ACTUAL.md):
 //
 //   • Asset accounts: income adds, spending subtracts.
 //   • Debt accounts (a card you spend on): spending adds to what you owe, a refund takes it off.
-//   • A debt payment keeps its `debtAccountId` link; the balance roll-forward takes it off the debt,
-//     and its account dot (usually the current account) is where the money left from. If the dot
-//     is the debt itself, only the debt side counts, so nothing is taken twice.
-//   • A savings transfer (`toAccountId`) also adds to the account it went into.
+//   • A debt payment (`debtAccountId`) takes the money from its dot's account and the same amount
+//     off the debt, on the same day. Paid "from" the debt itself, only the debt side counts.
+//   • A transfer out (`toAccountId`) also adds to the account it went into; a transfer in
+//     (`fromAccountId`) also takes it out of the account it came from.
 //
-// Which transactions count: a typed balance already includes everything that happened before it
-// was typed. So an account only counts transactions dated on or after the day its balance was set
-// (`balanceSetOn`), up to today. Ones dated on that day that were already there when it was typed
-// are cancelled by `ledgerOffset`, as are transactions handed to an account after the fact (say
-// when another account is deleted) — those moved no money, they only changed labels.
+// Which transactions count: only ones that happened. A plan (`planned`) moves nothing until it is
+// paid or replaced by a bank row, unless the user chose to count plans on their date
+// (`autoConfirmPlans`). And a typed balance already includes everything before it was typed, so an
+// account only counts transactions dated on or after the day its balance was set (`balanceSetOn`),
+// up to today. Ones dated on that day that were already there when it was typed are cancelled by
+// `ledgerOffset`, as are transactions handed to an account after the fact (say when another account
+// is deleted) — those moved no money, they only changed labels.
+
+export type FlowOptions = { autoConfirmPlans?: boolean };
 
 export function isoToday(date = new Date()): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -27,6 +32,32 @@ export function entryDate(monthKey: string, entry: { date?: string }): string {
 
 function isCounted(account: Account, date: string, todayIso: string): boolean {
   return date >= (account.balanceSetOn ?? "0000-00-00") && date <= todayIso;
+}
+
+// Whether a row is money that moved: anything that is not a plan, or a plan whose date has come
+// when plans count on their date.
+export function isEffective(entry: { planned?: boolean }, date: string, todayIso: string, options: FlowOptions = {}): boolean {
+  if (!entry.planned) return true;
+  return Boolean(options.autoConfirmPlans) && date <= todayIso;
+}
+
+// Why a row's account dot moves no money right now, or null when it does. Drives the hollow dot
+// and its hint in the ledger.
+export type UncountedReason = { kind: "planned" } | { kind: "future"; date: string } | { kind: "before-balance"; since: string };
+
+export function uncountedReason(
+  account: Account | undefined,
+  monthKey: string,
+  entry: { planned?: boolean; date?: string },
+  todayIso = isoToday(),
+  options: FlowOptions = {},
+): UncountedReason | null {
+  if (!account) return null;
+  const date = entryDate(monthKey, entry);
+  if (!isEffective(entry, date, todayIso, options)) return { kind: "planned" };
+  if (date > todayIso) return { kind: "future", date };
+  if (account.balanceSetOn && date < account.balanceSetOn) return { kind: "before-balance", since: account.balanceSetOn };
+  return null;
 }
 
 function amountOf(entry: { amount: number }): number {
@@ -48,46 +79,77 @@ export function entryEffects(kind: "income" | "expense", entry: IncomeEntry | Ex
   const amount = amountOf(entry);
   const own = entry.accountId ? byId.get(entry.accountId) : undefined;
   if (kind === "income") {
+    const income = entry as IncomeEntry;
     if (own) effects.push({ accountId: own.id, amount: flowEffect(own, "income", amount) });
+    const from = income.fromAccountId ? byId.get(income.fromAccountId) : undefined;
+    // Money in from another of the user's accounts leaves that one.
+    if (from && from.id !== own?.id) effects.push({ accountId: from.id, amount: flowEffect(from, "expense", amount) });
     return effects;
   }
   const expense = entry as ExpenseEntry;
   const into = expense.toAccountId ? byId.get(expense.toAccountId) : undefined;
-  // Paying a debt "from" the debt itself, or moving money into the account it came from, is only
-  // the second leg; the first leg would cancel it out.
-  if (own && own.id !== expense.debtAccountId && own.id !== into?.id) {
-    effects.push({ accountId: own.id, amount: flowEffect(own, "expense", amount) });
-  }
+  const debt = expense.debtAccountId ? byId.get(expense.debtAccountId) : undefined;
+  const paysDebt = debt && debt.accountClass === "debt" ? debt : undefined;
+  // Paying a debt "from" the debt itself is only the debt leg; a transfer whose dot is the account
+  // it went into is only the money arriving there.
+  if (own && own.id !== paysDebt?.id && own.id !== into?.id) effects.push({ accountId: own.id, amount: flowEffect(own, "expense", amount) });
+  if (paysDebt) effects.push({ accountId: paysDebt.id, amount: -amount });
   if (into && into.accountClass !== "debt") effects.push({ accountId: into.id, amount });
   return effects;
 }
 
-// Net ledger movement per account, counting only what has happened since each balance was set.
-export function accountFlowTotals(accounts: Account[], months: Record<string, MonthBudget>, todayIso = isoToday()): Map<string, number> {
+// Net ledger movement per account and month, counting only money that moved since each balance
+// was set.
+export function accountFlowsByMonth(
+  accounts: Account[],
+  months: Record<string, MonthBudget>,
+  todayIso = isoToday(),
+  options: FlowOptions = {},
+): Map<string, Map<string, number>> {
   const byId = new Map(accounts.map((account) => [account.id, account]));
-  const totals = new Map<string, number>();
-  const add = (date: string, effect: Effect) => {
+  const flows = new Map<string, Map<string, number>>();
+  const add = (monthKey: string, date: string, effect: Effect) => {
     const account = byId.get(effect.accountId);
     if (!account || !isCounted(account, date, todayIso)) return;
-    totals.set(account.id, (totals.get(account.id) ?? 0) + effect.amount);
+    const byMonth = flows.get(account.id) ?? new Map<string, number>();
+    byMonth.set(monthKey, (byMonth.get(monthKey) ?? 0) + effect.amount);
+    flows.set(account.id, byMonth);
   };
   for (const [monthKey, month] of Object.entries(months)) {
     for (const income of month.incomes) {
       const date = entryDate(monthKey, income);
-      entryEffects("income", income, byId).forEach((effect) => add(date, effect));
+      if (!isEffective(income, date, todayIso, options)) continue;
+      entryEffects("income", income, byId).forEach((effect) => add(monthKey, date, effect));
     }
     for (const expense of month.expenses) {
       const date = entryDate(monthKey, expense);
-      entryEffects("expense", expense, byId).forEach((effect) => add(date, effect));
+      if (!isEffective(expense, date, todayIso, options)) continue;
+      entryEffects("expense", expense, byId).forEach((effect) => add(monthKey, date, effect));
     }
+  }
+  return flows;
+}
+
+export function accountFlowTotals(
+  accounts: Account[],
+  months: Record<string, MonthBudget>,
+  todayIso = isoToday(),
+  options: FlowOptions = {},
+): Map<string, number> {
+  const totals = new Map<string, number>();
+  for (const [accountId, byMonth] of accountFlowsByMonth(accounts, months, todayIso, options)) {
+    let sum = 0;
+    for (const value of byMonth.values()) sum += value;
+    totals.set(accountId, sum);
   }
   return totals;
 }
 
-// Adds the ledger's movement to each (already rolled-forward) balance. Debts never go below zero.
-export function applyAccountFlows(accounts: Account[], months: Record<string, MonthBudget>, todayIso = isoToday()): Account[] {
+// Adds the ledger's movement to each asset balance (debts go through deriveLiveAccounts, which
+// interleaves interest). Debts never go below zero.
+export function applyAccountFlows(accounts: Account[], months: Record<string, MonthBudget>, todayIso = isoToday(), options: FlowOptions = {}): Account[] {
   if (!accounts.length) return accounts;
-  const totals = accountFlowTotals(accounts, months, todayIso);
+  const totals = accountFlowTotals(accounts, months, todayIso, options);
   return accounts.map((account) => {
     const moved = (totals.get(account.id) ?? 0) + (Number(account.ledgerOffset) || 0);
     if (!moved) return account;
@@ -99,8 +161,8 @@ export function applyAccountFlows(accounts: Account[], months: Record<string, Mo
 
 // What "already counted" adds up to for one account right now. Typing a balance cancels it, so
 // the typed figure is what shows.
-export function countedFlowFor(accountId: string, accounts: Account[], months: Record<string, MonthBudget>, todayIso = isoToday()): number {
-  return accountFlowTotals(accounts, months, todayIso).get(accountId) ?? 0;
+export function countedFlowFor(accountId: string, accounts: Account[], months: Record<string, MonthBudget>, todayIso = isoToday(), options: FlowOptions = {}): number {
+  return accountFlowTotals(accounts, months, todayIso, options).get(accountId) ?? 0;
 }
 
 // ─── Which account a transaction belongs to ──────────────────────────────────
@@ -166,6 +228,7 @@ export function assignMissingAccounts(state: LedgerState, todayIso = isoToday())
   const byId = new Map(state.accounts.map((account) => [account.id, account]));
   const fallback = defaultAccountId(state);
   if (!fallback) return state;
+  const options: FlowOptions = { autoConfirmPlans: state.autoConfirmPlans };
 
   const memory = buildAccountMemory(state);
   const offsets = new Map<string, number>();
@@ -178,7 +241,7 @@ export function assignMissingAccounts(state: LedgerState, todayIso = isoToday())
       if (income.accountId && byId.has(income.accountId)) return income;
       monthChanged = true;
       const next = { ...income, accountId: guessAccountId(state, "income", income.source, memory) ?? fallback };
-      compensate(offsets, byId, monthKey, "income", next, todayIso);
+      compensate(offsets, byId, monthKey, "income", { ...income, accountId: undefined }, next, todayIso, options);
       return next;
     });
     const expenses = month.expenses.map((expense) => {
@@ -189,7 +252,7 @@ export function assignMissingAccounts(state: LedgerState, todayIso = isoToday())
         ? (defaultPayingAccountId(state) ?? expense.debtAccountId)
         : (guessAccountId(state, "expense", expense.name, memory) ?? fallback);
       const next = { ...expense, accountId };
-      compensate(offsets, byId, monthKey, "expense", next, todayIso);
+      compensate(offsets, byId, monthKey, "expense", { ...expense, accountId: undefined }, next, todayIso, options);
       return next;
     });
     if (monthChanged) changed = true;
@@ -212,16 +275,20 @@ function compensate(
   byId: Map<string, Account>,
   monthKey: string,
   kind: "income" | "expense",
-  entry: IncomeEntry | ExpenseEntry,
+  before: IncomeEntry | ExpenseEntry,
+  after: IncomeEntry | ExpenseEntry,
   todayIso: string,
+  options: FlowOptions,
 ) {
-  const date = entryDate(monthKey, entry);
-  for (const effect of entryEffects(kind, entry, byId)) {
-    const account = byId.get(effect.accountId)!;
-    if (!isCounted(account, date, todayIso)) continue;
-    // Only the new account-dot leg is a relabel; a transfer's second leg was already counting.
-    if (kind === "expense" && effect.accountId === (entry as ExpenseEntry).toAccountId) continue;
-    offsets.set(effect.accountId, (offsets.get(effect.accountId) ?? 0) - effect.amount);
+  const date = entryDate(monthKey, after);
+  if (!isEffective(after, date, todayIso, options)) return;
+  // Only what the new dot adds is a relabel: the debt or transfer legs were already counting.
+  const net = new Map<string, number>();
+  for (const effect of entryEffects(kind, after, byId)) net.set(effect.accountId, (net.get(effect.accountId) ?? 0) + effect.amount);
+  for (const effect of entryEffects(kind, before, byId)) net.set(effect.accountId, (net.get(effect.accountId) ?? 0) - effect.amount);
+  for (const [accountId, amount] of net) {
+    if (!amount || !isCounted(byId.get(accountId)!, date, todayIso)) continue;
+    offsets.set(accountId, (offsets.get(accountId) ?? 0) - amount);
   }
 }
 

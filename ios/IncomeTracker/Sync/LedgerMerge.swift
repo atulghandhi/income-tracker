@@ -15,11 +15,12 @@ public enum LedgerMerge {
     private typealias Special = (JSONValue?, JSONValue?, JSONValue?) -> JSONValue?
 
     static let importBatchCap = 25
-    private static let collectionKeys: Set<String> = ["months", "goals", "accounts", "categoryRules", "nameRules", "importBatches"]
+    private static let collectionKeys: Set<String> = ["months", "goals", "accounts", "categoryRules", "nameRules", "categoryBudgets", "importBatches"]
     private static let monthField = "__month"
     private static let kindField = "__kind"
 
-    private static let transactionGroups = [["date", monthField], ["amount", "scheduledPayment"]]
+    // A split's parts add up to its amount, so the two always come from the same device.
+    private static let transactionGroups = [["date", monthField], ["amount", "scheduledPayment", "splits"]]
     private static let accountGroups = [
         ["balance", "balanceAsOf", "balanceSetOn", "ledgerOffset"],
         ["rate", "promoRate", "promoMonths", "promoAsOf"],
@@ -71,6 +72,15 @@ public enum LedgerMerge {
         ) { b, l, r in
             mergeFields(b, l, r)
         }
+        // Budgets by id; single-month overrides merge month by month. Absent on both sides stays absent.
+        let hasBudgets = localRoot["categoryBudgets"] != nil || remoteRoot["categoryBudgets"] != nil
+        let categoryBudgets = hasBudgets
+            ? mergeCollection(
+                baseRoot?["categoryBudgets"] ?? .array([]), localRoot["categoryBudgets"] ?? .array([]), remoteRoot["categoryBudgets"] ?? .array([])
+            ) { b, l, r in
+                mergeFields(b, l, r, special: ["overrides": mergeObjectFields])
+            }
+            : nil
         var importBatches = mergeCollection(baseRoot?["importBatches"], localRoot["importBatches"], remoteRoot["importBatches"]) { b, l, r in
             mergeFields(b, l, r, special: ["transactionRefs": mergeSet])
         }
@@ -88,6 +98,7 @@ public enum LedgerMerge {
             "taxProfile": mergeObjectFields,
             "healthPlan": mergeObjectFields,
             "allocation": mergeObjectFields,
+            "forecast": mergeObjectFields,
             // One decision per subscription, by id.
             "subscriptionPrefs": mergeIdList,
             "insights": mergeInsights,
@@ -97,6 +108,7 @@ public enum LedgerMerge {
         root["accounts"] = .array(accounts.map(JSONValue.object))
         root["categoryRules"] = .array(categoryRules.map(JSONValue.object))
         root["nameRules"] = .array(nameRules.map(JSONValue.object))
+        if let categoryBudgets { root["categoryBudgets"] = .array(categoryBudgets.map(JSONValue.object)) }
         root["importBatches"] = .array(importBatches.map(JSONValue.object))
         return .object(root)
     }

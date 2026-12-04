@@ -27,6 +27,8 @@ done
 sed -e 's/@testable import IncomeTracker/@testable import Core/' \
     -e "s|URL(fileURLWithPath: #filePath)|URL(fileURLWithPath: \"$IOS/IncomeTrackerTests/Sync/SyncV2Tests.swift\")|" \
     "$IOS/IncomeTrackerTests/Sync/SyncV2Tests.swift" > "$WORK/Tests/CoreTests/SyncV2Tests.swift"
+sed -e 's/@testable import IncomeTracker/@testable import Core/' \
+    "$IOS/IncomeTrackerTests/Engine/ActualFeaturesTests.swift" > "$WORK/Tests/CoreTests/ActualFeaturesTests.swift"
 
 cat > "$WORK/Package.swift" <<'SWIFT'
 // swift-tools-version:5.9

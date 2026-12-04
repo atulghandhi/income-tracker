@@ -359,11 +359,16 @@ struct LedgerScreen: View {
         ForEach(expenseCategories, id: \.self) { category in
             let categoryExpenses = filteredExpenses.filter { $0.category == category }
             let isCollapsed = collapsedCategories.contains(category)
-            let categoryTotal = categoryExpenses.reduce(0) { $0 + $1.amount }
+            // Split rows count only their part here, and parts of rows elsewhere join it (F8).
+            let categoryTotal = categoryTotals(filteredExpenses)[category.trimmingCharacters(in: .whitespaces)]
+                ?? categoryExpenses.reduce(0) { $0 + $1.amount }
             let categoryColor = Color(hex: categoryExpenses.first?.color ?? "#9EA8B7")
 
             if !categoryExpenses.isEmpty || searchText.isEmpty {
                 Section {
+                    if !isCollapsed, let budget = budgetStatus(store.state, category: category, monthKey: store.selectedMonth) {
+                        BudgetLine(status: budget, currency: store.state.currency, isPrivate: isPrivate)
+                    }
                     if !isCollapsed {
                         ForEach(categoryExpenses) { entry in
                             ExpenseRow(entry: entry, showCategory: false, isPrivate: isPrivate)
@@ -1005,10 +1010,23 @@ struct ExpenseRow: View {
                             .clipShape(Capsule())
                     }
                     EntryMetaLine(date: entry.date, recurring: entry.recurring, seeded: entry.seededFrom != nil, imported: entry.imported != nil)
+                    // Tags of its own; "#words" in the name are already on show (F8).
+                    ForEach((entry.tags ?? []).filter { !parseTags(entry.name).contains($0) }.prefix(2), id: \.self) { tag in
+                        Text("#\(tag)")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.brandMint)
+                    }
                 }
             }
 
             Spacer()
+
+            if entry.isSplit {
+                Image(systemName: "arrow.triangle.branch")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.muted)
+                    .accessibilityLabel("Split across \(entry.parts.count) categories: \(entry.parts.map(\.category).joined(separator: ", "))")
+            }
 
             if entry.debtAccountId != nil {
                 Image(systemName: "creditcard")

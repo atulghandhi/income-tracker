@@ -28,11 +28,23 @@ export type IncomeEntry = {
   imported?: ImportedTransactionMeta;
   // The account this money landed in; its balance moves with it. See accountFlow.ts.
   accountId?: string;
+  // Money moved in from another of the user's accounts (a transfer from savings). That account's
+  // balance goes down by the same amount. See docs/PLANNED_VS_ACTUAL.md.
+  fromAccountId?: string;
+  // Expected, not yet happened: carried forward because it repeats, or typed into a future month.
+  // Counts in the month's budget but moves no balance until it is paid. Absent means it happened.
+  planned?: boolean;
   seededFrom?: SeededFromRef;
   categorySource?: CategorySource;
   // Ids of entries the user said this one is not a duplicate of. See dedupe.ts.
   keptApart?: string[];
+  // Tags of its own ("holiday"); "#words" in the name count too. See splits.ts.
+  tags?: string[];
 };
+
+// One part of a split transaction. The web app no longer makes or reads splits; the field stays so
+// sync keeps parity with the iOS app and older builds, which may still carry it.
+export type SplitPart = { id: string; category: string; amount: number; note?: string };
 
 export type ExpenseEntry = {
   id: string;
@@ -59,10 +71,30 @@ export type ExpenseEntry = {
   // still leaving the budget, but it is the same money as that account's monthly contribution, so
   // the forecast and goal planner count it once (see recurringAccountTransfersByAccount).
   toAccountId?: string;
+  // See IncomeEntry.planned.
+  planned?: boolean;
   seededFrom?: SeededFromRef;
   categorySource?: CategorySource;
   // Ids of entries the user said this one is not a duplicate of. See dedupe.ts.
   keptApart?: string[];
+  // Not used on the web (splits were taken out); kept so sync never drops it. See SplitPart.
+  splits?: SplitPart[];
+  tags?: string[];
+};
+
+// A monthly limit on an expense category (see categoryBudgets.ts). Keyed by category name, case and
+// spacing ignored. Covers every month from `startMonth`; `overrides` changes single months.
+export type CategoryBudget = {
+  id: string;
+  category: string;
+  amount: number;
+  // First month ("YYYY-MM") the budget covers.
+  startMonth: string;
+  // Carry what is left (or overspent) into the next month.
+  rollover?: boolean;
+  overrides?: Record<string, number>;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type GoalFundingMode = "fixed" | "fill" | "auto";
@@ -129,8 +161,38 @@ export type CategoryRule = {
   kind: TransactionKind;
   // For debt-payment rules: future imports matching this pattern auto-link to this account.
   debtAccountId?: string;
+  // For transfer rules: the other account of the user's this payee moves money to or from.
+  transferAccountId?: string;
+  // Richer rules (docs/ACTUAL_FEATURES_PLAN.md, F5). A rule with conditions matches on them
+  // instead of `pattern`; `pattern` is kept equal to its first name condition so clients that do
+  // not know conditions still apply a sensible version. Absent means a plain pattern rule.
+  conditions?: RuleCondition[];
+  // "all" (the default) or "any" of the conditions.
+  match?: "all" | "any";
+  // Also give matching transactions this name.
+  rename?: string;
   createdAt: string;
   updatedAt: string;
+};
+
+export type RuleConditionField = "name" | "amount" | "account" | "day";
+export type RuleConditionOp =
+  | "contains"
+  | "is"
+  | "startsWith"
+  | "endsWith"
+  | "oneOf"
+  | "matches"
+  | "gt"
+  | "lt"
+  | "between"
+  | "isApprox";
+// `value` is text for name ops, a number for amount and day ops, [min, max] for between and a
+// list for oneOf. Amounts are compared as positive sizes, whichever way the money went.
+export type RuleCondition = {
+  field: RuleConditionField;
+  op: RuleConditionOp;
+  value: string | number | Array<string | number>;
 };
 
 // Saved when the user renames every transaction called `from` to `to`. Future
@@ -425,9 +487,14 @@ export type LedgerState = {
   accounts: Account[];
   // Where new transactions go unless a better account is known (e.g. the account salary goes into).
   defaultAccountId?: string | null;
+  // Count planned rows as paid once their date has passed, instead of waiting for an import or a
+  // tick. Off (absent) by default. See docs/PLANNED_VS_ACTUAL.md.
+  autoConfirmPlans?: boolean;
   assumedInvestmentReturn: number;
   categoryRules: CategoryRule[];
   nameRules: NameRule[];
+  // Monthly limits on expense categories. Absent until the first one is set.
+  categoryBudgets?: CategoryBudget[];
   importBatches: ImportBatch[];
   // The user's decisions on the subscriptions page: cancelled, removed, reclassified, tolerance.
   subscriptionPrefs: SubscriptionPreference[];

@@ -1598,3 +1598,804 @@ body.hasFloatingDone .widgetGrid.isEditing {
 @media (prefers-reduced-motion: reduce) {
   .floatingLayoutDone { animation: none; }
 }
+
+/* A plan's clock is status, not a hover action: always on show. */
+@media (hover: hover) and (pointer: fine) {
+  .financeRow .rowActions .planButton {
+    opacity: 1;
+  }
+}
+
+/* ─── Category budgets ────────────────────────────────────────────────────────
+   A budget is a 3px rail under its folder header: the category's own colour for what was spent,
+   the same colour hatched for what is planned. Amber from 85%, red once over. The control that
+   sets it waits for intent like the folder's other actions, unless a budget exists. */
+.categoryBudgetLeft {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.categoryBudgetLeft.warning {
+  color: var(--amber);
+}
+
+.categoryBudgetLeft.danger {
+  color: var(--red);
+  font-weight: 650;
+}
+
+.categoryBudgetBar {
+  grid-column: 2 / -1;
+  flex-basis: 100%;
+  display: flex;
+  height: 3px;
+  margin: 3px 0 2px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--track);
+}
+
+.categoryBudgetBar i {
+  display: block;
+  height: 100%;
+  background: color-mix(in srgb, var(--category-color, var(--mint)) 82%, var(--ink));
+  transition: width 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.categoryBudgetBar i.planned {
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--category-color, var(--mint)) 55%, transparent) 0 3px,
+    transparent 3px 5px
+  );
+}
+
+.categoryBudgetBar.warning i:not(.planned) {
+  background: var(--amber);
+}
+
+.categoryBudgetBar.danger i:not(.planned) {
+  background: var(--red);
+}
+
+:is(.panel.expense, .panel.income) .categoryBudgetButton {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+
+:is(.panel.expense, .panel.income) .categoryBudgetButton:hover,
+:is(.panel.expense, .panel.income) .categoryBudgetButton:focus-visible {
+  outline: none;
+  background: var(--field);
+  color: var(--ink);
+}
+
+:is(.panel.expense, .panel.income) .categoryBudgetButton.active {
+  color: color-mix(in srgb, var(--category-color, var(--mint)) 70%, var(--ink));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(.panel.expense, .panel.income) .categoryBudgetButton:not(.active) {
+    opacity: 0;
+    transition: opacity 140ms ease;
+  }
+
+  :is(.panel.expense, .panel.income) .expenseGroup:hover .categoryBudgetButton,
+  :is(.panel.expense, .panel.income) .expenseGroupHeader:focus-within .categoryBudgetButton {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 680px) {
+  .categoryBudgetBar {
+    grid-column: 1 / -1;
+  }
+}
+
+.budgetPopover {
+  position: fixed;
+  z-index: 140;
+  display: grid;
+  gap: 10px;
+  width: min(280px, calc(100vw - 24px));
+  padding: 12px;
+  border: 1px solid rgba(var(--line-rgb), 0.16);
+  border-radius: var(--radius-lg);
+  background: rgba(var(--nav-rgb), 0.96);
+  box-shadow:
+    0 18px 54px rgba(var(--bg-deep-rgb), 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(22px);
+  color: var(--ink);
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  animation: menuIn 130ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.budgetPopoverTitle {
+  display: grid;
+  gap: 2px;
+}
+
+.budgetPopoverTitle span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.budgetPopoverTitle strong {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 680;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.budgetAmountField {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.budgetAmountField:focus-within {
+  border-color: rgba(var(--mint-rgb), 0.6);
+  box-shadow: 0 0 0 3px rgba(var(--mint-rgb), 0.14);
+}
+
+.budgetAmountField i {
+  color: var(--muted);
+  font-style: normal;
+  font-weight: 600;
+}
+
+.budgetAmountField input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.budgetAmountField em {
+  color: var(--muted);
+  font-size: 12px;
+  font-style: normal;
+}
+
+.budgetPopoverNote {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.budgetToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.budgetToggle input {
+  accent-color: var(--mint);
+}
+
+.budgetPopoverActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.budgetPopoverActions button {
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.budgetRemove {
+  margin-right: auto;
+  background: transparent;
+  color: var(--red);
+}
+
+.budgetRemove:hover {
+  background: var(--red-soft);
+}
+
+.budgetSave {
+  background: var(--mint);
+  color: var(--on-mint);
+}
+
+.budgetSave:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.categoryBudgetCaption {
+  display: none;
+}
+
+/* Phones have no hover: an unset budget's button waits until the folder's name is tapped, so long
+   category names keep their room, and the "left" figure (the count line is hidden here) sits under
+   the rail instead. */
+@media (max-width: 680px) {
+  :is(.panel.expense, .panel.income) .categoryBudgetButton:not(.active) {
+    display: none;
+  }
+
+  :is(.panel.expense, .panel.income) .expenseGroupHeader:focus-within .categoryBudgetButton {
+    display: inline-grid;
+  }
+
+  .categoryBudgetCaption {
+    display: block;
+    grid-column: 2 / -1;
+    margin: -2px 0 2px;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .categoryBudgetCaption.warning {
+    color: var(--amber);
+  }
+
+  .categoryBudgetCaption.danger {
+    color: var(--red);
+  }
+}
+
+/* The Budgets widget: one line per budget, its rail underneath. */
+.budgetList {
+  gap: 6px;
+}
+
+.budgetRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.budgetRow:hover,
+.budgetRow:focus-visible {
+  outline: none;
+  background: var(--well);
+}
+
+.budgetRowName {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.budgetRow strong {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.budgetRow strong.warning {
+  color: var(--amber);
+}
+
+.budgetRow strong.danger {
+  color: var(--red);
+}
+
+.budgetRow .categoryBudgetBar {
+  grid-column: 1 / -1;
+  margin: 0;
+  --category-color: var(--mint);
+}
+
+.budgetsSummary {
+  color: var(--mint);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.budgetsSummary.danger {
+  color: var(--red);
+}
+
+/* ── Rule editor (docs/ACTUAL_FEATURES_PLAN.md, F5) ─────────────────────────────────────────── */
+
+.ruleEditor {
+  width: min(560px, 100%);
+  max-height: calc(100vh - 56px);
+  align-self: center;
+  display: grid;
+  gap: 12px;
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: 0 32px 80px rgba(var(--bg-deep-rgb), 0.45);
+  color: var(--ink);
+  animation: cardIn 220ms ease both;
+}
+
+.ruleEditorHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ruleEditorHeader h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 660;
+  letter-spacing: 0;
+}
+
+.ruleSentence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ruleThen {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.ruleWord {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.ruleConditions {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ruleConditionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ruleChip {
+  height: 34px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: rgba(var(--surface-rgb), 0.76);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ruleChip:focus,
+.ruleChip:focus-within {
+  outline: none;
+  border-color: rgba(var(--mint-rgb), 0.6);
+  box-shadow: 0 0 0 3px rgba(var(--mint-rgb), 0.14);
+}
+
+.ruleInput {
+  flex: 1 1 140px;
+}
+
+.ruleNumber {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 110px;
+}
+
+.ruleNumber i {
+  color: var(--muted);
+  font-style: normal;
+}
+
+.ruleNumber input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.ruleBetween {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ruleAccounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.ruleCondition.invalid .ruleChip,
+.ruleChip.invalid {
+  border-color: rgba(var(--red-rgb), 0.7);
+}
+
+.ruleProblem,
+.ruleHint {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+.ruleProblem {
+  color: var(--red);
+}
+
+.ruleHint {
+  color: var(--muted);
+}
+
+.ruleAdd {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ruleEditorFooter {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.ruleMatchCount {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ruleCancel {
+  background: transparent;
+  color: var(--ink);
+}
+
+.ruleCancel:hover {
+  background: rgba(var(--line-rgb), 0.08);
+}
+
+.ruleNewButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.learnedRulesPanel li.conditionRule .ruleSummary {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+@media (max-width: 680px) {
+  .ruleEditor {
+    padding: 16px;
+  }
+
+  .ruleConditionRow > .ruleChip,
+  .ruleConditionRow > .ruleNumber,
+  .ruleBetween {
+    flex: 1 1 45%;
+  }
+}
+
+/* ── What's new card and Show me spotlight (docs/ACTUAL_FEATURES_PLAN.md §4) ────────────────── */
+
+.whatsNew {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  border: 1px solid rgba(var(--mint-rgb), 0.3);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.whatsNewHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--mint);
+}
+
+.whatsNewHead strong {
+  flex: 1;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.whatsNew ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.whatsNew li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.whatsNew li > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.whatsNew li strong {
+  font-size: 13.5px;
+}
+
+.whatsNew li span {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.whatsNew li .linkButton {
+  flex-shrink: 0;
+  font-size: 13px;
+}
+
+.featureSpotlight {
+  border-radius: var(--radius-lg);
+  animation: featureSpotlight 2.4s ease-out 1;
+}
+
+@keyframes featureSpotlight {
+  0%,
+  60% {
+    box-shadow: 0 0 0 4px rgba(var(--mint-rgb), 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 4px rgba(var(--mint-rgb), 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .featureSpotlight {
+    animation: none;
+    box-shadow: 0 0 0 3px rgba(var(--mint-rgb), 0.45);
+  }
+}
+
+@media (max-width: 680px) {
+  .whatsNew li {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+}
+
+/* ── Tags (docs/ACTUAL_FEATURES_PLAN.md, F8) ────────────────────────────────────────────────── */
+
+.tagChip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(var(--mint-rgb), 0.12);
+  color: var(--mint);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.tagSummary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid rgba(var(--mint-rgb), 0.3);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.tagSummary > svg {
+  flex-shrink: 0;
+  color: var(--mint);
+}
+
+.tagSummary span {
+  flex: 1;
+  line-height: 1.45;
+}
+
+.tagSummary strong,
+.tagSummary b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 681px) {
+  /* Lines up with the amount column of the rows above (the row actions sit to its right). */
+}
+
+/* The tag suggestions list needs no dropdown arrow in the search box. */
+.searchShell input::-webkit-calendar-picker-indicator {
+  display: none !important;
+}
+
+/* ── YNAB import (YNAB_IMPORT_SPEC.md, docs/ACTUAL_FEATURES_PLAN.md F7) ──────────────────────── */
+
+.ynabAccounts {
+  display: grid;
+  gap: 8px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ynabAccountsHead {
+  display: grid;
+  gap: 2px;
+}
+
+.ynabAccountsHead strong {
+  font-size: 14px;
+}
+
+.ynabAccountsHead span {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.ynabAccounts ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ynabAccounts li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px 110px 120px;
+  align-items: center;
+  gap: 10px;
+}
+
+.ynabAccounts li.excluded {
+  opacity: 0.55;
+}
+
+.ynabAccountName {
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ynabAccounts select {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.ynabAccounts b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ynabBadge {
+  justify-self: start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(var(--mint-rgb), 0.12);
+  color: var(--mint);
+  font-size: 11.5px;
+  font-style: normal;
+  font-weight: 650;
+}
+
+.ynabBadge.existing {
+  background: rgba(var(--line-rgb), 0.1);
+  color: var(--muted);
+}
+
+.ynabPlanDialog {
+  text-align: left;
+}
+
+.ynabPlanDialog h2,
+.ynabPlanDialog > p:first-of-type {
+  text-align: center;
+}
+
+.ynabPlanGroups {
+  display: grid;
+  gap: 6px;
+  max-height: 180px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ynabPlanGroups li {
+  display: grid;
+  gap: 1px;
+  font-size: 13px;
+}
+
+.ynabPlanGroups span {
+  color: var(--muted);
+}
+
+.ynabPlanBudgets {
+  align-items: flex-start;
+}
+
+@media (max-width: 680px) {
+  .ynabAccounts {
+    padding: 12px 16px;
+  }
+
+  .ynabAccounts li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .ynabAccounts li select {
+    grid-column: 1;
+  }
+}

@@ -50,6 +50,8 @@ export type AnalyticsEvent =
   | "reminder_added" // { method: "ics"|"google" }
   | "new_month_nudge" // { action: "shown"|"import"|"guide"|"dismiss" }
   | "statement_notification" // { action: "on"|"off"|"declined"|"blocked"|"shown" }
+  | "plan_marked_paid" // { scope: "one"|"all" }
+  | "plans_auto" // { on: boolean }
   | "install_prompt" // { action: "shown"|"accepted"|"dismissed"|"ios_hint" }
   | "app_installed"
   | "credit_score_entered" // { cleared } — the person typed in their real credit score, or cleared it
@@ -67,6 +69,11 @@ export type AnalyticsEvent =
   | "statement_dropped" // {} — a statement file dropped anywhere on the app
   | "ledger_import_click" // {} — the Import button in the Ledger header
   | "income_grouped" // { action: "create"|"join" } — incomes grouped by drag and drop
+  | "budget_set" // { created, rollover, one_month } — a category budget was set or changed
+  | "budget_removed" // {}
+  | "tag_searched" // {} — the ledger search was a #tag (never which tag)
+  | "whats_new" // { action: "show"|"dismiss", id } — the Dashboard's What's new card
+  | "rule_saved" // { created, conditions, applied } — a rule with conditions was saved in the editor
   // Homepage conversion (the static pages send static_pageview and cta_click themselves):
   | "landing_view" // { region } — the homepage was shown
   | "landing_cta" // { cta: "hero"|"nav"|"skip"|"closing", region } — a button that opens the app

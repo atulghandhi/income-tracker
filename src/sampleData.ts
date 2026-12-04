@@ -1,6 +1,6 @@
 import { colors, createId, createInitialState, getMonthKey, shiftMonth } from "./finance";
 import { regionOf } from "./region";
-import type { Account, CountryCode, ExpenseEntry, IncomeEntry, LedgerState, MonthBudget, SavingsGoal } from "./types";
+import type { Account, CategoryBudget, CountryCode, ExpenseEntry, IncomeEntry, LedgerState, MonthBudget, SavingsGoal } from "./types";
 
 // Sample ledgers for trying the app out: one for the UK experience and one for the US, each with a
 // realistic set of accounts (plan details included), three months of transactions, goals, a salary
@@ -167,6 +167,8 @@ function buildMonth(spec: Spec, monthKey: string, monthIndex: number, isCurrent:
     color: colors[index % colors.length],
     recurring: income.recurring ?? true,
     date: clampDay(monthKey, income.day),
+    // Later this month it has not happened yet: a plan.
+    ...(isCurrent && income.day > todayDay ? { planned: true } : {}),
   }));
   const rows = [...spec.expenses, ...(isCurrent ? spec.currentOnly : spec.pastOnly)];
   const expenses: ExpenseEntry[] = rows
@@ -180,6 +182,7 @@ function buildMonth(spec: Spec, monthKey: string, monthIndex: number, isCurrent:
       color: colors[(index + 2) % colors.length],
       recurring: expense.recurring ?? true,
       date: clampDay(monthKey, expense.day),
+      ...(isCurrent && expense.day > todayDay ? { planned: true } : {}),
       categorySource: "user" as const,
     }));
   return { incomes, expenses, note: isCurrent ? "Sample data — edit or clear anything." : "" };
@@ -195,6 +198,8 @@ export function buildSampleLedger(country: CountryCode, today = new Date()): Led
     const key = shiftMonth(currentKey, -offset);
     months[key] = buildMonth(spec, key, offset, offset === 0, today.getDate());
   }
+
+  addSampleTag(months, region === "US" ? "Dining out" : "Eating out");
 
   const accounts: Account[] = spec.accounts.map((account, index) => ({
     id: createId("account"),
@@ -244,8 +249,40 @@ export function buildSampleLedger(country: CountryCode, today = new Date()): Led
     healthPlan: { ...base.healthPlan, ...(spec.healthPlan ?? {}) },
     // A bonus to split on the Allocate page, so the lump-sum charts have something to show.
     allocation: { ...base.allocation, lumpSum: region === "US" ? 4_000 : 2_500 },
+    // Two budgets so the Ledger and the Budgets widget show them working: the biggest everyday
+    // category with room to spare, the next close to its limit, both sized from last month.
+    categoryBudgets: sampleBudgets(months[shiftMonth(currentKey, -1)], currentKey, today.toISOString()),
     lastSavedAt: today.toISOString(),
   };
+}
+
+// A #holiday tag on two meals out, so the sample shows tags working.
+function addSampleTag(months: Record<string, MonthBudget>, meal: string) {
+  const keys = Object.keys(months).sort();
+  for (const key of keys.slice(0, 2)) {
+    const mealRow = months[key].expenses.find((expense) => expense.name === meal);
+    if (mealRow) mealRow.tags = ["holiday"];
+  }
+}
+
+function sampleBudgets(month: MonthBudget, monthKey: string, timestamp: string): CategoryBudget[] {
+  const totals = new Map<string, number>();
+  for (const expense of month.expenses) {
+    if (!expense.category || ["Unsorted", "Debt payments", "Housing", "Home", "Bills", "Utilities"].includes(expense.category)) continue;
+    totals.set(expense.category, (totals.get(expense.category) ?? 0) + expense.amount);
+  }
+  const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2);
+  const roomy = (spent: number) => Math.ceil((spent * 1.6) / 50) * 50;
+  const tight = (spent: number) => Math.ceil((spent * 1.1) / 10) * 10;
+  return ranked.map(([category, spent], index) => ({
+    id: `sample-budget-${index + 1}`,
+    category,
+    amount: index === 0 ? roomy(spent) : tight(spent),
+    startMonth: monthKey,
+    rollover: false,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  }));
 }
 
 export type SampleKey = "us" | "uk";

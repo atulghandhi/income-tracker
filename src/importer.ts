@@ -1,6 +1,8 @@
+import { isCamt, parseCamt, type CamtStatement } from "./camt";
 import { colors, getMonthKey } from "./finance";
 import { applyNameRules } from "./nameRules";
 import { dateOrderFor, regionOf } from "./region";
+import { findConditionRule, hasConditions, type RuleRow } from "./ruleConditions";
 import type { CategoryRule, CategorySource, LedgerState, MonthBudget, TransactionKind } from "./types";
 
 export type CsvImportRow = {
@@ -30,12 +32,24 @@ export type CsvImportRow = {
   // For debt-payment rows: which debt account this payment reduces. Optional — unlinked
   // debt payments still import as expenses, they just don't feed the balance roll-forward.
   debtAccountId?: string;
+  // For transfer rows: the user's other account the money went to (amount < 0) or came from
+  // (amount > 0). Linked transfers import and move both balances; unlinked ones are skipped. ""
+  // means the user chose Not tracked.
+  transferAccountId?: string;
   // The entry already in the ledger that this bank row is the real version of (a planned salary,
   // a row typed by hand). Importing the row removes that entry so the money counts once. See
   // dedupe.ts.
   replaces?: LedgerMatch;
   // Set when the user said "keep both": the imported entry remembers the one it is not.
   keptApartFrom?: string;
+  // The rule with conditions that categorised this row (ruleConditions.ts). Import learning skips
+  // such rows, so "Amazon over £500 is Household" never teaches "Amazon is Household".
+  ruleId?: string;
+  // Imports that know each row's own account (YNAB's register spans several); otherwise the
+  // review's one account applies.
+  accountId?: string;
+  // Carried onto the entry: YNAB flags become tags.
+  tags?: string[];
 };
 
 export type LedgerMatch = {
@@ -126,7 +140,13 @@ type CategorySuggestion = {
   note: string;
   source: CategorySource;
   debtAccountId?: string;
+  // Set when a rule with conditions decided it (its id), so import learning leaves it alone.
+  ruleId?: string;
+  rename?: string;
 };
+
+// What a rule with conditions can see about a transaction beyond its text and amount.
+export type RuleContext = { date?: string; accountId?: string };
 
 const DATE_HEADERS = ["date", "transaction date", "posted date", "booking date", "completed date", "value date"];
 const DESCRIPTION_HEADERS = ["description", "details", "narrative", "merchant", "name", "transaction", "reference", "payee", "memo"];
@@ -236,11 +256,12 @@ type BuildImportRowOptions = {
   amount: number;
   bankCategory: string;
   state: LedgerState;
-  existingHashes: Set<string>;
+  existingHashes: ExistingHashes;
   // Stable provider transaction ID (OFX FITID, FinanceKit/feed transaction ID). When
   // present it becomes the dedupe key — stronger than date|description|amount.
   externalId?: string;
   noteOverride?: string;
+  accountId?: string;
 };
 
 // Single point every capture path funnels through — CSV rows, pasted lines, OFX/QIF
@@ -255,15 +276,18 @@ export function buildImportRow({
   existingHashes,
   externalId,
   noteOverride,
+  accountId,
 }: BuildImportRowOptions): CsvImportRow {
-  const suggestion = suggestCategory(description, amount, state.categoryRules, bankCategory);
+  const suggestion = suggestCategory(description, amount, state.categoryRules, bankCategory, { date, accountId });
   const hash = externalId ? `ext-${externalId.replace(/[^a-zA-Z0-9_-]/g, "")}` : createTransactionHash(date, description, amount);
   const fallbackHash = createTransactionHash(date, description, amount);
-  const duplicate = existingHashes.has(hash) || existingHashes.has(fallbackHash);
+  const duplicate = existingHashes.consume(hash, fallbackHash);
   const kind = suggestion.kind;
   // A name the user renamed everywhere wins over the cleaned bank text.
   const cleanName = cleanMerchantName(description) || description;
-  const name = applyNameRules(state.nameRules ?? [], kind === "income" ? "income" : "expense", cleanName, description) ?? cleanName;
+  const name =
+    suggestion.rename ||
+    (applyNameRules(state.nameRules ?? [], kind === "income" ? "income" : "expense", cleanName, description) ?? cleanName);
 
   return {
     id: `draft-${rowNumber}-${hash}`,
@@ -286,7 +310,51 @@ export function buildImportRow({
     hash,
     categorySource: suggestion.source,
     debtAccountId: suggestion.debtAccountId,
+    ruleId: suggestion.ruleId,
   };
+}
+
+// The texts and figures a rule with conditions is tested against (see ruleConditions.ts).
+export function ruleRowFor(description: string, amount: number, context: RuleContext = {}): RuleRow {
+  const raw = description.toLowerCase().replace(/\s+/g, " ").trim();
+  const texts = [raw, normalizeMerchant(description), canonicalizeMerchant(description), cleanMerchantName(description).toLowerCase()];
+  return { texts: Array.from(new Set(texts.filter(Boolean))), amount, date: context.date, accountId: context.accountId };
+}
+
+// True for a plain pattern rule (no conditions): the kind import learning makes and matches.
+export function isPlainRule(rule: CategoryRule): boolean {
+  return !hasConditions(rule);
+}
+
+// The import account is chosen in the review, after parsing. When it changes, rows that a rule
+// with an account condition could decide are looked at again. A category the person chose stays.
+export function reapplyAccountRules(rows: CsvImportRow[], rules: CategoryRule[], accountId: string | undefined): CsvImportRow[] {
+  const accountAware = rules.some((rule) => rule.conditions?.some((condition) => condition.field === "account"));
+  if (!accountAware) return rows;
+  return rows.map((row) => {
+    if (row.categorySource === "user" || row.kind === "transfer") return row;
+    const match = findConditionRule(rules, ruleRowFor(row.description, row.amount, { date: row.date, accountId }));
+    if (match?.id === row.ruleId) return row;
+    if (!match) {
+      if (!row.ruleId) return row;
+      // The rule that decided it no longer applies: back to what the text alone suggests.
+      const plain = suggestCategory(row.description, row.amount, rules.filter(isPlainRule), "", { date: row.date });
+      return { ...row, kind: plain.kind, suggestedKind: plain.kind, category: plain.category, suggestedCategory: plain.category, color: categoryColor(plain.category), confidence: plain.confidence, note: plain.note, categorySource: plain.source, ruleId: undefined };
+    }
+    return {
+      ...row,
+      kind: match.kind,
+      suggestedKind: match.kind,
+      category: match.category,
+      suggestedCategory: match.category,
+      color: categoryColor(match.category),
+      confidence: 0.97,
+      note: "Matched your rule",
+      categorySource: "rule",
+      ruleId: match.id,
+      name: match.rename || row.name,
+    };
+  });
 }
 
 // A saved rule matches when every word in its pattern appears in the description (as a
@@ -306,7 +374,7 @@ export function descriptionMatchesPattern(normalizedDescription: string, pattern
 export function isTransferDescription(description: string, rules: CategoryRule[]): boolean {
   const normalized = normalizeMerchant(description);
   if (!normalized) return false;
-  return rules.some((rule) => rule.kind === "transfer" && descriptionMatchesPattern(normalized, rule.pattern));
+  return rules.some((rule) => rule.kind === "transfer" && isPlainRule(rule) && descriptionMatchesPattern(normalized, rule.pattern));
 }
 
 export function createTransactionHash(date: string, description: string, amount: number): string {
@@ -338,7 +406,7 @@ export function sortImportRows(rows: CsvImportRow[]): CsvImportRow[] {
   );
 }
 
-function parseCsvTable(text: string): string[][] {
+export function parseCsvTable(text: string): string[][] {
   const delimiter = detectDelimiter(text);
   const rows: string[][] = [];
   let row: string[] = [];
@@ -512,7 +580,7 @@ function readAmount(cells: string[], columns: ColumnMap): number | null {
   return Number((credit - debit).toFixed(2));
 }
 
-function parseAmount(value: string): number | null {
+export function parseAmount(value: string): number | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
 
@@ -618,7 +686,29 @@ function monthStartDate(monthKey: string): string {
   return `${monthKey}-01`;
 }
 
-export function suggestCategory(description: string, amount: number, rules: CategoryRule[], bankCategory: string): CategorySuggestion {
+export function suggestCategory(
+  description: string,
+  amount: number,
+  rules: CategoryRule[],
+  bankCategory: string,
+  context: RuleContext = {},
+): CategorySuggestion {
+  // Rules with conditions first, most specific first (ruleConditions.ts).
+  const conditionRule = findConditionRule(rules, ruleRowFor(description, amount, context));
+  if (conditionRule) {
+    return {
+      kind: conditionRule.kind,
+      category: conditionRule.category,
+      confidence: 0.97,
+      note: "Matched your rule",
+      source: "rule",
+      debtAccountId: conditionRule.kind === "debt-payment" ? conditionRule.debtAccountId : undefined,
+      ruleId: conditionRule.id,
+      rename: conditionRule.rename?.trim() || undefined,
+    };
+  }
+  rules = rules.filter(isPlainRule);
+
   const canonical = canonicalizeMerchant(description);
   const learnedRule = rules.find((rule) => descriptionMatchesPattern(canonical, rule.pattern));
   if (learnedRule) {
@@ -751,17 +841,39 @@ function tokenSetSimilarity(description: string, pattern: string): number {
   return unionSize > 0 ? overlap / unionSize : 0;
 }
 
-export function collectExistingTransactionHashes(state: LedgerState): Set<string> {
-  const hashes = new Set<string>();
+// Fingerprints already in the ledger, counted. Each row of a file uses one up, so the second of
+// two identical coffees on one day is new when the ledger holds only the first, and both are
+// duplicates when it holds both.
+export class ExistingHashes {
+  private counts = new Map<string, number>();
+
+  add(hash: string) {
+    this.counts.set(hash, (this.counts.get(hash) ?? 0) + 1);
+  }
+
+  // True when this fingerprint (or the fallback) is still unused in the ledger; uses it up.
+  consume(hash: string, fallback?: string): boolean {
+    for (const key of fallback && fallback !== hash ? [hash, fallback] : [hash]) {
+      const left = this.counts.get(key) ?? 0;
+      if (left > 0) {
+        this.counts.set(key, left - 1);
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+export function collectExistingTransactionHashes(state: LedgerState): ExistingHashes {
+  const hashes = new ExistingHashes();
+  const addEntry = (imported: string | undefined, date: string | undefined, label: string, signedAmount: number) => {
+    const typed = date ? createTransactionHash(date, label, signedAmount) : undefined;
+    if (imported) hashes.add(imported);
+    if (typed && typed !== imported) hashes.add(typed);
+  };
   Object.values(state.months).forEach((month) => {
-    month.incomes.forEach((income) => {
-      if (income.imported?.hash) hashes.add(income.imported.hash);
-      if (income.date) hashes.add(createTransactionHash(income.date, income.source, income.amount));
-    });
-    month.expenses.forEach((expense) => {
-      if (expense.imported?.hash) hashes.add(expense.imported.hash);
-      if (expense.date) hashes.add(createTransactionHash(expense.date, expense.name, -Math.abs(expense.amount)));
-    });
+    month.incomes.forEach((income) => addEntry(income.imported?.hash, income.date, income.source, income.amount));
+    month.expenses.forEach((expense) => addEntry(expense.imported?.hash, expense.date, expense.name, -Math.abs(expense.amount)));
   });
   return hashes;
 }
@@ -1033,6 +1145,9 @@ export function parseBankText({
   if (/^!type:/i.test(trimmed) || lowerName.endsWith(".qif")) {
     return withTransferPairs(parseQif({ text, fileName, state, fallbackMonthKey, dateOrder }));
   }
+  if (isCamt(text, fileName)) {
+    return withTransferPairs(parseCamtFile({ text, fileName, state, fallbackMonthKey }));
+  }
 
   let csvResult = parseBankCsv({ text, fileName, state, fallbackMonthKey, flipSigns, dateOrder });
   // Auto-flip credit-card statements — unless the caller chose explicitly
@@ -1153,6 +1268,35 @@ function parseOfxDate(value: string): string | null {
   const match = value.match(/^(\d{4})(\d{2})(\d{2})/);
   if (!match) return null;
   return formatDateParts(Number(match[1]), Number(match[2]), Number(match[3]));
+}
+
+// ─── CAMT.053 (ISO 20022 XML) ─────────────────────────────────────────────────
+
+export function parseCamtFile({ text, state }: ParseBankCsvOptions): CsvImportResult {
+  let statement: CamtStatement;
+  try {
+    statement = parseCamt(text);
+  } catch {
+    return { rows: [], errors: ["This XML file couldn't be read as a CAMT bank statement."], detectedColumns: {}, totalRows: 0 };
+  }
+  const existingHashes = collectExistingTransactionHashes(state);
+  const rows = statement.transactions.map((transaction, index) =>
+    buildImportRow({
+      rowNumber: index + 1,
+      date: transaction.date,
+      description: transaction.memo && !transaction.memo.toLowerCase().includes(transaction.payee.toLowerCase()) ? `${transaction.payee} ${transaction.memo}`.slice(0, 160) : transaction.payee,
+      amount: transaction.amount,
+      bankCategory: "",
+      state,
+      existingHashes,
+      externalId: transaction.externalId,
+    }),
+  );
+  const errors: string[] = [];
+  if (!rows.length) errors.push(statement.skipped ? "This statement only holds pending entries, so there is nothing to import yet." : "No transactions were found in this CAMT file.");
+  const foreign = statement.currencies.filter((currency) => currency !== state.currency);
+  if (rows.length && foreign.length) errors.push(`This statement is in ${statement.currencies.join(" and ")}; amounts are imported as they are, in ${state.currency}.`);
+  return { rows: sortImportRows(rows), errors, detectedColumns: {}, totalRows: statement.transactions.length + statement.skipped };
 }
 
 // ─── QIF (Quicken Interchange Format) ────────────────────────────────────────

@@ -462,9 +462,9 @@ const recurringCache = new WeakMap<LedgerState, { subscriptions: RecurrenceCandi
 function recurringFor(ledger: LedgerState, today: string) {
   let entry = recurringCache.get(ledger);
   if (!entry) {
-    // Expense candidates on a steady cadence: the same filter the old subscriptions panel used.
-    // (The Subscriptions page has its own, fuller engine in subscriptions.ts.)
-    const subscriptions = detectRecurringCandidates(ledger).filter((candidate) => candidate.kind === "expense" && candidate.confidence >= 0.6);
+    // Expense candidates come from the Subscriptions page's engine (subscriptions.ts), so this
+    // widget and that page list the same things.
+    const subscriptions = detectRecurringCandidates(ledger, today).filter((candidate) => candidate.kind === "expense");
     entry = { subscriptions, missed: new Map() };
     recurringCache.set(ledger, entry);
   }
@@ -487,7 +487,7 @@ export function buildInsightsModel(ledger: LedgerState, monthKey: string, option
 
   // Account balances as of today — a past month's insights still show where the accounts stand now.
   const currentMonthKey = getMonthKey(new Date(`${today}T00:00:00`));
-  const accounts = deriveLiveAccounts({ accounts: ledger.accounts, months: ledger.months, currentMonthKey, todayIso: today });
+  const accounts = deriveLiveAccounts({ accounts: ledger.accounts, months: ledger.months, currentMonthKey, todayIso: today, autoConfirmPlans: ledger.autoConfirmPlans });
   const debtSummary = calculateDebtSummary(accounts);
   const assetSummary = calculateAssetSummary(accounts);
   const netWorth = calculateNetWorthSummary(accounts);
