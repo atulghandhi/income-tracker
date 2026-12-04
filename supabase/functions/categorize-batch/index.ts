@@ -114,16 +114,29 @@ Deno.serve(async (request) => {
     suggestions.push(...modelSuggestions);
 
     // Write-through cache; hit counts bump lazily on conflict.
+    // One row per pattern: two rows from the same merchant in one batch share a hash, and an
+    // upsert that names the same key twice is rejected whole by Postgres ("ON CONFLICT DO
+    // UPDATE command cannot affect row a second time"), so nothing in the batch was cached.
     if (modelSuggestions.length) {
-      const cacheRows = modelSuggestions.map((suggestion) => ({
-        pattern_hash: hashByRowId.get(suggestion.id)!,
-        cleaned_merchant: suggestion.cleanedMerchant,
-        category: suggestion.category,
-        kind: suggestion.kind,
-        confidence: suggestion.confidence,
-        updated_at: new Date().toISOString(),
-      }));
-      await supabaseService.from("merchant_categories").upsert(cacheRows, { onConflict: "pattern_hash" });
+      const cacheByPattern = new Map<string, Record<string, unknown>>();
+      for (const suggestion of modelSuggestions) {
+        const hash = hashByRowId.get(suggestion.id);
+        if (!hash || cacheByPattern.has(hash)) continue;
+        cacheByPattern.set(hash, {
+          pattern_hash: hash,
+          cleaned_merchant: suggestion.cleanedMerchant,
+          category: suggestion.category,
+          kind: suggestion.kind,
+          confidence: suggestion.confidence,
+          updated_at: new Date().toISOString(),
+        });
+      }
+      const { error: cacheError } = await supabaseService
+        .from("merchant_categories")
+        .upsert(Array.from(cacheByPattern.values()), { onConflict: "pattern_hash" });
+      // The suggestions still go back to the person; a failed cache write only costs a repeat
+      // model call next time, but it should show up in the function logs rather than vanish.
+      if (cacheError) console.error("merchant_categories cache write failed:", cacheError.message);
     }
   }
 

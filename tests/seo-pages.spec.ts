@@ -203,6 +203,37 @@ test.describe("Landing page and attribution", () => {
     expect(await page.evaluate(() => localStorage.getItem("it_first_ref"))).toBe("guide-legacy-link");
   });
 
+  test("a first-time visitor who opens the tracker from a guide goes straight into the app", async ({ page }) => {
+    await page.goto("/guides/import-pdf-bank-statement.html");
+    // Record whether the marketing homepage is ever painted on the way in.
+    await page.addInitScript(() => {
+      (window as unknown as { sawHomepage: boolean }).sawHomepage = false;
+      const check = () => {
+        const hero = document.querySelector(".lp-page");
+        const pending = document.documentElement.hasAttribute("data-landing-pending");
+        if (hero && !pending && getComputedStyle(hero).visibility !== "hidden") (window as unknown as { sawHomepage: boolean }).sawHomepage = true;
+      };
+      new MutationObserver(check).observe(document, { childList: true, subtree: true, attributes: true });
+      document.addEventListener("DOMContentLoaded", check);
+    });
+    await page.locator('a[data-track="cta_click"][data-ref="footer"]').click();
+    await expect(page.locator(".appBar")).toBeVisible();
+    await expect(page.locator(".lp-page")).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { sawHomepage: boolean }).sawHomepage)).toBe(false);
+    expect(await page.evaluate(() => localStorage.getItem("it_first_ref"))).toBe("footer");
+
+    // Next visit to the bare domain opens the tracker too.
+    await page.goto("/");
+    await expect(page.locator(".appBar")).toBeVisible();
+    await expect(page.locator(".lp-page")).toHaveCount(0);
+  });
+
+  test("a first-time visitor to the bare domain still gets the homepage", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator(".lp-page")).toBeVisible();
+    await expect(page.locator(".appBar")).toHaveCount(0);
+  });
+
   test("static pages link into the app without query strings", async ({ page }) => {
     await page.goto("/guides/import-pdf-bank-statement.html");
     for (const href of await page.locator('a[href^="/"]').evaluateAll((links) => links.map((a) => a.getAttribute("href")))) {

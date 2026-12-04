@@ -480,7 +480,7 @@ export const CALCULATORS = [
     var html='<div class="calc-headline calc-'+cls+'">'+gbp(perDay)+' <small>a day</small></div>';
     html+='<p>'+gbp(free)+' spendable over '+d+(d===1?' day':' days')+', or about <strong>'+gbp(perWeek)+' a week</strong>.</p>';
     if(cls==='bad')html+='<p class="calc-bad">Tight. Plan meals from what is in the cupboard and keep the card in the drawer for the non-essentials.</p>';
-    else if(cls==='warn')html+='<p class="calc-warn">Doable, but one unplanned spend eats two days. Decide now what the week's one treat is.</p>';
+    else if(cls==='warn')html+='<p class="calc-warn">Doable, but one unplanned spend eats two days. Decide now what the week’s one treat is.</p>';
     else html+='<p class="calc-good">Comfortable. Consider moving some of it to savings today, before it becomes spending.</p>';
     out.innerHTML=html;
   `,

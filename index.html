@@ -52,9 +52,16 @@
       // A first-time visitor on "/" whose clock is on a US time zone is about to get the US
       // homepage (src/landingContent.ts). Hide the prerendered UK copy until React draws it, so
       // it never flashes. App.tsx removes the attribute on mount; the timeout is a safety net.
+      // A visitor who clicked "Open the tracker" on a guide, bank or calculator page (their link
+      // carries #ref=) goes straight into the app, so the homepage must not flash first either.
       (function () {
         try {
           if (location.pathname !== "/" || localStorage.getItem("hasSeenLanding")) return;
+          if (/(^|[#&?])ref=/.test(location.hash + "&" + location.search)) {
+            document.documentElement.setAttribute("data-landing-pending", "");
+            setTimeout(function () { document.documentElement.removeAttribute("data-landing-pending"); }, 3000);
+            return;
+          }
           if (/bot|crawler|spider|slurp|bingpreview|mediapartners|lighthouse/i.test(navigator.userAgent)) return;
           var pref = localStorage.getItem("it_landing_region");
           if (pref === "GB") return;
@@ -248,12 +255,18 @@
       @keyframes it-vt-in { from { opacity: 0; } }
     </style>
     <script>
-      addEventListener("pageswap", function (e) { if (e.viewTransition) e.viewTransition.skipTransition(); });
+      // Skipping a transition rejects its promises; catch them first, or every skipped
+      // navigation shows up as an unhandled "Transition was skipped" error.
+      function itSkip(vt) {
+        ["ready", "updateCallbackDone", "finished"].forEach(function (k) { if (vt[k] && vt[k].catch) vt[k].catch(function () {}); });
+        vt.skipTransition();
+      }
+      addEventListener("pageswap", function (e) { if (e.viewTransition) itSkip(e.viewTransition); });
       addEventListener("pagereveal", function (e) {
         if (!e.viewTransition) return;
         var on = false;
         try { on = sessionStorage.getItem("it_vt") === "1"; sessionStorage.removeItem("it_vt"); } catch (x) {}
-        if (!on) { e.viewTransition.skipTransition(); return; }
+        if (!on) { itSkip(e.viewTransition); return; }
         var el = document.getElementById("root") || document.body;
         el.style.viewTransitionName = "handoff";
         e.viewTransition.finished.finally(function () { el.style.viewTransitionName = ""; });

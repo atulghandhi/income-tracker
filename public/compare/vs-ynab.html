@@ -532,7 +532,7 @@ window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments)};
   // Uncaught errors on this page (same scrubbing and cap as src/analytics.ts).
   var errSeen={},errCount=0;
   function scrub(m){return String(m).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,"<email>").replace(/(["'])(?:(?!\1).){1,200}\1/g,"<text>").replace(/\d+(?:[.,]\d+)*/g,"#").slice(0,160);}
-  function reportError(kind,raw,file,line){try{var t=raw&&raw.message?(raw.name+": "+raw.message):String(raw||"");if(!t||t==="Script error."||/ResizeObserver loop/.test(t))return;if(file&&file.indexOf(location.origin)!==0)return;var m=scrub(t);if(errSeen[m]||errCount>=5)return;errSeen[m]=1;errCount++;track("client_error",{kind:kind,message:m,file:file?String(file).split("/").pop().split("?")[0]:"",line:line||0});}catch(e){}}
+  function reportError(kind,raw,file,line){try{var t=raw&&raw.message?(raw.name+": "+raw.message):String(raw||"");if(!t||t==="Script error."||/ResizeObserver loop|^Error: No Listener: tabs:/.test(t)||/(chrome|moz|safari-web)-extension:\/\//.test(String(raw&&raw.stack||"")))return;if(file&&file.indexOf(location.origin)!==0)return;var m=scrub(t);if(errSeen[m]||errCount>=5)return;errSeen[m]=1;errCount++;track("client_error",{kind:kind,message:m,file:file?String(file).split("/").pop().split("?")[0]:"",line:line||0});}catch(e){}}
   window.addEventListener("error",function(e){reportError("error",e.error||e.message,e.filename,e.lineno);});
   window.addEventListener("unhandledrejection",function(e){reportError("rejection",e.reason);});
   document.addEventListener("click",function(ev){
@@ -550,8 +550,10 @@ window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments)};
   var KEY="it_vt";
   function calm(){return !window.matchMedia||matchMedia("(prefers-reduced-motion: reduce)").matches;}
   window.itHandoff=function(el){try{if(!el||calm()||!document.startViewTransition)return;el.style.viewTransitionName="handoff";sessionStorage.setItem(KEY,"1");}catch(e){}};
-  addEventListener("pageswap",function(e){if(!e.viewTransition)return;var on=false;try{on=sessionStorage.getItem(KEY)==="1";}catch(x){}if(!on)e.viewTransition.skipTransition();});
-  addEventListener("pagereveal",function(e){if(e.viewTransition)e.viewTransition.skipTransition();});
+  // Skipping a transition rejects its promises: catch them first so a skipped navigation is not an unhandled error.
+  function skipVt(vt){["ready","updateCallbackDone","finished"].forEach(function(k){if(vt[k]&&vt[k].catch)vt[k].catch(function(){});});vt.skipTransition();}
+  addEventListener("pageswap",function(e){if(!e.viewTransition)return;var on=false;try{on=sessionStorage.getItem(KEY)==="1";}catch(x){}if(!on)skipVt(e.viewTransition);});
+  addEventListener("pagereveal",function(e){if(e.viewTransition)skipVt(e.viewTransition);});
   addEventListener("pageshow",function(){try{sessionStorage.removeItem(KEY);}catch(x){}document.querySelectorAll("[data-handoff]").forEach(function(n){n.style.viewTransitionName="";});});
   document.addEventListener("click",function(ev){
     if(ev.defaultPrevented||ev.button!==0||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;

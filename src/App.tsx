@@ -148,6 +148,7 @@ import {
 } from "./subscriptions";
 import { aiCategorizeRows, applyAiSuggestions, isAiCategorizationAvailable } from "./aiCategorize";
 import { bucketCount, identifyAnalytics, track } from "./analytics";
+import { recordAppOpen } from "./appOpen";
 import { DebtRemindersPanel, InstallBanner, MonthlyReminderPanel, NewMonthNudge, NotifyOptInCard } from "./RetentionPanels";
 import {
   INSTALL_DISMISSED_KEY,
@@ -811,7 +812,11 @@ const initialAccountDraft: AccountDraft = {
 
 function App() {
   // A deep link straight into an app page (/accounts) skips the marketing landing.
-  const [showLanding, setShowLanding] = useState(() => !DEV_SAMPLE_COUNTRY && !viewFromPath(window.location.pathname) && !localStorage.getItem("hasSeenLanding"));
+  // A visitor arriving from an "Open the tracker" link on a guide, bank or calculator page (#ref=…)
+  // already chose the app: they go straight in rather than through the marketing homepage again.
+  const [showLanding, setShowLanding] = useState(
+    () => !DEV_SAMPLE_COUNTRY && !viewFromPath(window.location.pathname) && !arrivedFromContentPage() && !localStorage.getItem("hasSeenLanding"),
+  );
   // A brand-new ledger starts on the country the browser suggests; anything stored replaces it.
   const [budgetEditor, setBudgetEditor] = useState<{ category: string; x: number; y: number } | null>(null);
   // The rule editor (F5): an existing rule's id, or a new rule with an optional starting name.
@@ -1821,7 +1826,13 @@ function App() {
     if (ref !== null) {
       const clean = ref.replace(/[^a-z0-9_-]/gi, "").slice(0, 60);
       if (clean) {
-        track("landing_ref", { ref: clean });
+        track("landing_ref", { ref: clean, straight_to_app: true });
+        try {
+          // They chose the tracker: the bare domain should open it next time too.
+          localStorage.setItem("hasSeenLanding", "1");
+        } catch {
+          // Storage unavailable; they still go straight in this time.
+        }
         try {
           if (!localStorage.getItem("it_first_ref")) localStorage.setItem("it_first_ref", clean);
         } catch {
@@ -1869,6 +1880,31 @@ function App() {
     // hydration/auth state settles, not on every keystroke afterwards.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showLanding, hydrated, authLoading, user?.id, cloudHydrated, handoffPending]);
+
+  // One `app_opened` per page load once the app (not the homepage) is on screen and the
+  // ledger has loaded, so retention and returning visits can be measured. Then one
+  // `view_opened` per page per load, to see which pages people actually use.
+  const appOpenTrackedRef = useRef(false);
+  const viewsTrackedRef = useRef(new Set<AppView>());
+  useEffect(() => {
+    if (showLanding || !hydrated || authLoading) return;
+    if (user && !cloudHydrated) return;
+    if (!appOpenTrackedRef.current) {
+      appOpenTrackedRef.current = true;
+      track("app_opened", {
+        gap: recordAppOpen(),
+        view: activeView,
+        has_data: hasLocalData(ledger),
+        signed_in: Boolean(user),
+      });
+    }
+    if (!viewsTrackedRef.current.has(activeView)) {
+      viewsTrackedRef.current.add(activeView);
+      track("view_opened", { view: activeView });
+    }
+    // Keyed on readiness and the page only; `ledger` is read once for has_data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showLanding, hydrated, authLoading, user?.id, cloudHydrated, activeView]);
 
   // Collect the statement file a bank guide handed over and open it for review.
   // Waits for the ledger to hydrate so duplicate matching and learned rules apply.
@@ -2009,6 +2045,17 @@ function App() {
       added: bucketCount(added),
       skipped_steps: meta.skippedSteps,
     });
+  }
+
+  // Experiment exp-002: the setup wizard's welcome offers importing a statement. The file
+  // picker opens inside the same click (browsers only allow that from a user gesture), and
+  // the person lands on the Ledger, where the Import button and drop zone are, if they cancel.
+  function importFromOnboarding() {
+    writeFlag(ONBOARDING_KEY);
+    setOnboardingOpen(false);
+    setActiveView("ledger");
+    track("onboarding_import", {});
+    csvInputRef.current?.click();
   }
 
   function closeTutorial() {
@@ -2480,6 +2527,7 @@ function App() {
       if (origin) origin.style.viewTransitionName = "";
       flushSync(update);
     });
+    transition.ready.catch(() => {});
     transition.finished.finally(() => {
       if (origin) origin.style.viewTransitionName = "";
     });
@@ -2511,6 +2559,7 @@ function App() {
       flushSync(() => setPeek(null));
       origin.style.viewTransitionName = "peek";
     });
+    transition.ready.catch(() => {});
     transition.finished.finally(() => {
       origin.style.viewTransitionName = "";
       trigger?.focus();
@@ -6542,7 +6591,14 @@ function App() {
           </div>
         )}
 
-        {onboardingOpen && <Onboarding initialCountry={ledger.country} initialCurrency={ledger.currency} onFinish={finishOnboarding} />}
+        {onboardingOpen && (
+          <Onboarding
+            initialCountry={ledger.country}
+            initialCurrency={ledger.currency}
+            onFinish={finishOnboarding}
+            onImport={importFromOnboarding}
+          />
+        )}
 
         {tutorialView && <TutorialOverlay key={tutorialView} view={tutorialView} tutorial={tutorialsFor(region)[tutorialView]} t={t} onClose={closeTutorial} />}
 
@@ -9444,6 +9500,17 @@ function LineGraph({ projection }: { projection: Projection }) {
       </div>
     </div>
   );
+}
+
+// The static content pages tag their app links with #ref=<page> (older links used ?ref=).
+function arrivedFromContentPage(): boolean {
+  try {
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const query = new URLSearchParams(window.location.search);
+    return Boolean(hash.get("ref") || query.get("ref"));
+  } catch {
+    return false;
+  }
 }
 
 function isEditableTarget(target: EventTarget | null) {
