@@ -20,7 +20,7 @@ async function openView(page: Page, name: "Ledger" | "Accounts" | "Settings") {
 
 async function addAccount(page: Page, name: string, balance: number, kind = "cash") {
   await openView(page, "Accounts");
-  const editor = page.locator(".accountEditorPanel");
+  const editor = await openAddAccount(page);
   await editor.getByLabel("Account kind").selectOption(kind);
   await editor.getByLabel("Account name").fill(name);
   await editor.getByLabel("Current balance").fill(String(balance));
@@ -121,3 +121,11 @@ test("the ledger never scrolls sideways with plans on show", async ({ page }) =>
   // Once the month-switch animation has settled.
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
+
+// The Add account form lives in a popup opened from the button at the top of the Accounts page.
+async function openAddAccount(page: Page) {
+  await page.getByRole("button", { name: "Add account" }).click();
+  const editor = page.getByRole("dialog", { name: "Add account" });
+  await expect(editor).toBeVisible();
+  return editor;
+}

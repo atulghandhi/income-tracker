@@ -34,7 +34,7 @@ async function switchToUs(page: Page) {
 }
 
 async function addAccount(page: Page, kind: "cash" | "savings" | "investment" | "debt", type: string, name: string, balance: number, extra?: (editor: ReturnType<Page["locator"]>) => Promise<void>) {
-  const editor = page.locator(".accountEditorPanel");
+  const editor = await openAddAccount(page);
   await editor.getByLabel("Account kind").selectOption(kind);
   await editor.getByLabel("Account type").selectOption(type);
   await editor.getByLabel("Account name").fill(name);
@@ -55,7 +55,7 @@ test.describe("US experience", () => {
     await openView(page, "Accounts");
     await expect(page).toHaveURL(/\/accounts$/);
     await expect(page.getByLabel("Accounts", { exact: true }).getByText("checking accounts")).toBeVisible();
-    const editor = page.locator(".accountEditorPanel");
+    const editor = await openAddAccount(page);
     await expect(editor.getByLabel("Account kind").locator("option")).toContainText(["Checking account", "Investment / retirement"]);
     await editor.getByLabel("Account kind").selectOption("investment");
     await expect(editor.getByLabel("Account type").locator("option")).toContainText(["Taxable brokerage", "401(k)", "403(b)", "Traditional IRA", "Roth IRA", "529 college savings plan"]);
@@ -340,3 +340,11 @@ test.describe("sample data and tutorials", () => {
     await expect(tutorial).not.toContainText("401(k)");
   });
 });
+
+// The Add account form lives in a popup opened from the button at the top of the Accounts page.
+async function openAddAccount(page: Page) {
+  await page.getByRole("button", { name: "Add account" }).click();
+  const editor = page.getByRole("dialog", { name: "Add account" });
+  await expect(editor).toBeVisible();
+  return editor;
+}

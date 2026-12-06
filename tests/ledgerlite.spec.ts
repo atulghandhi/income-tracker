@@ -97,16 +97,26 @@ async function addDebtAccount(
   account: { name: string; balance: number; limit: number; apr: number; promoMonths: number; payment: number; dueDay: number },
 ) {
   await openView(page, "Accounts");
-  await page.getByLabel("Account kind").selectOption("debt");
-  await page.getByLabel("Account name").fill(account.name);
-  await page.getByLabel("Current balance").fill(String(account.balance));
-  await page.getByLabel("Credit limit").fill(String(account.limit));
-  await page.getByLabel("Interest rate (APR) %").fill(String(account.apr));
-  await page.getByLabel("Promo months").fill(String(account.promoMonths));
-  await page.getByLabel("Monthly payment").fill(String(account.payment));
-  await page.getByLabel("Payment due day").fill(String(account.dueDay));
-  await page.getByRole("button", { name: "Add account" }).click();
+  const editor = await openAddAccount(page);
+  await editor.getByLabel("Account kind").selectOption("debt");
+  await editor.getByLabel("Account name").fill(account.name);
+  await editor.getByLabel("Current balance").fill(String(account.balance));
+  await editor.getByLabel("Credit limit").fill(String(account.limit));
+  await editor.getByLabel("Interest rate (APR) %").fill(String(account.apr));
+  await editor.getByLabel("Promo months").fill(String(account.promoMonths));
+  await editor.getByLabel("Monthly payment").fill(String(account.payment));
+  await editor.getByLabel("Payment due day").fill(String(account.dueDay));
+  await editor.getByRole("button", { name: "Add account" }).click();
+  await expect(editor).toHaveCount(0);
   await expect(page.getByLabel(`Balance for ${account.name}`)).toHaveValue(String(account.balance));
+}
+
+// The Add account form lives in a popup opened from the button at the top of the Accounts page.
+async function openAddAccount(page: Page) {
+  await page.getByRole("button", { name: "Add account" }).click();
+  const editor = page.getByRole("dialog", { name: "Add account" });
+  await expect(editor).toBeVisible();
+  return editor;
 }
 
 test.describe("Ledger", () => {
@@ -524,7 +534,7 @@ test.describe("Ledger", () => {
     await page.goto("/");
     await addDebtAccount(page, { name: "Visa Classic", balance: 1200, limit: 3000, apr: 19.9, promoMonths: 12, payment: 75, dueDay: 12 });
 
-    const editor = page.locator(".accountEditorPanel");
+    const editor = await openAddAccount(page);
     await editor.getByLabel("Account kind").selectOption("debt");
     await editor.getByLabel("Account type").selectOption("loan");
     // A loan has no limit to use up, so the editor does not ask for one.
@@ -569,7 +579,7 @@ test.describe("Ledger", () => {
     await page.clock.install({ time: new Date(2026, 9, 10) });
     await page.goto("/");
     await addDebtAccount(page, { name: "HSBC credit card", balance: 1200, limit: 3000, apr: 22.9, promoMonths: 0, payment: 100, dueDay: 12 });
-    const editor = page.locator(".accountEditorPanel");
+    const editor = await openAddAccount(page);
     await editor.getByLabel("Account kind").selectOption("debt");
     await editor.getByLabel("Account type").selectOption("loan");
     await editor.getByLabel("Account name").fill("Car loan");
@@ -636,7 +646,7 @@ test.describe("Ledger", () => {
     await addIncome(page, "Salary", 2000);
 
     await openView(page, "Accounts");
-    const editor = page.locator(".accountEditorPanel");
+    const editor = await openAddAccount(page);
     await editor.getByLabel("Account kind").selectOption("savings");
     await editor.getByLabel("Account name").fill("Vanguard ISA");
     await editor.getByLabel("Current balance").fill("4000");
@@ -678,12 +688,13 @@ test.describe("Ledger", () => {
     await page.clock.install({ time: new Date(2026, 9, 10) });
     await page.goto("/");
     await openView(page, "Accounts");
-    const editor = page.locator(".accountEditorPanel");
+    const editor = await openAddAccount(page);
     await editor.getByLabel("Account kind").selectOption("cash");
     await editor.getByLabel("Account name").fill("Monzo");
     await editor.getByLabel("Current balance").fill("1000");
     await editor.getByRole("button", { name: "Add account" }).click();
     await expect(page.getByLabel("Balance for Monzo")).toHaveValue("1000");
+    await openAddAccount(page);
     await editor.getByLabel("Account kind").selectOption("debt");
     await editor.getByLabel("Account name").fill("Amex");
     await editor.getByLabel("Current balance").fill("0");

@@ -849,6 +849,7 @@ function App() {
   const [incomeDraft, setIncomeDraft] = useState<IncomeDraft>(initialIncomeDraft);
   const [expenseDraft, setExpenseDraft] = useState<ExpenseDraft>(initialExpenseDraft);
   const [accountDraft, setAccountDraft] = useState<AccountDraft>(initialAccountDraft);
+  const [showAddAccount, setShowAddAccount] = useState(false);
   const [projectionView, setProjectionView] = useState<ProjectionView>("overview");
   const [insightChartView, setInsightChartView] = useState<InsightChartView>("inflow-outflow");
   const [netWorthHorizon, setNetWorthHorizon] = useState<NetWorthHorizon>(24);
@@ -2636,11 +2637,12 @@ function App() {
     track("subscription_cancelled", { cadence: subscription.cadence, detected: subscription.status === "stopped" });
   }
 
-  function addAccount() {
+  // Returns whether an account was added, so the Add account popup knows to close.
+  function addAccount(): boolean {
     const name = accountDraft.name.trim();
     if (!name) {
       setToast("Add an account name");
-      return;
+      return false;
     }
 
     const cls = accountDraft.accountClass;
@@ -2686,6 +2688,7 @@ function App() {
     }));
     setAccountDraft({ ...initialAccountDraft, accountClass: cls, type: accountDraft.type });
     setToast(isDebt ? "Debt account added" : "Account added");
+    return true;
   }
 
   function updateAccount(id: string, patch: Partial<Account>) {
@@ -5826,11 +5829,22 @@ function App() {
                   <h2>Accounts</h2>
                   <p>{t("Savings, current accounts, and investments alongside debt — together they make your net worth.")}</p>
                 </div>
-                <div className="netBlock">
-                  <span>Net Worth</span>
-                  <strong className={`${netWorthSummary.netWorth >= 0 ? "positiveText" : "negativeText"} ${ledger.privacyMode ? "masked" : ""}`}>
-                    <AnimatedCurrency value={netWorthSummary.netWorth} formatter={moneyFormatter} />
-                  </strong>
+                <div className="pageHeaderAside">
+                  <button
+                    className="navCta inlineCta addAccountButton"
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={() => setShowAddAccount(true)}
+                  >
+                    <Plus size={16} />
+                    Add account
+                  </button>
+                  <div className="netBlock">
+                    <span>Net Worth</span>
+                    <strong className={`${netWorthSummary.netWorth >= 0 ? "positiveText" : "negativeText"} ${ledger.privacyMode ? "masked" : ""}`}>
+                      <AnimatedCurrency value={netWorthSummary.netWorth} formatter={moneyFormatter} />
+                    </strong>
+                  </div>
                 </div>
               </div>
 
@@ -5868,8 +5882,8 @@ function App() {
                         title="No asset accounts"
                         text={
                           region === "US"
-                            ? "Add a checking, savings, brokerage or retirement account (401(k), IRA, HSA) below to start tracking net worth."
-                            : "Add a savings, current, or investment account below to start tracking net worth."
+                            ? "Use Add account at the top to track a checking, savings, brokerage or retirement account (401(k), IRA, HSA) and start building your net worth."
+                            : "Use Add account at the top to track a savings, current, or investment account and start building your net worth."
                         }
                       />
                     )}
@@ -5921,15 +5935,6 @@ function App() {
                     setToast("Reminders saved. Open the file to add them to your calendar.");
                   }}
                   onReminderAdded={(method) => track("reminder_added", { method, kind: "debt" })}
-                />
-
-                <AccountEditor
-                  draft={accountDraft}
-                  setDraft={setAccountDraft}
-                  region={region}
-                  symbol={currencySymbol}
-                  assumedReturn={ledger.assumedInvestmentReturn}
-                  onAdd={addAccount}
                 />
 
                 <article className="miniPanel investmentSettingPanel">
@@ -6799,6 +6804,20 @@ function App() {
         <FeedbackModal
           userId={user?.id}
           onDismiss={() => setShowFeedbackModal(false)}
+        />
+      )}
+
+      {showAddAccount && activeView === "accounts" && (
+        <AccountEditor
+          draft={accountDraft}
+          setDraft={setAccountDraft}
+          region={region}
+          symbol={currencySymbol}
+          assumedReturn={ledger.assumedInvestmentReturn}
+          onAdd={() => {
+            if (addAccount()) setShowAddAccount(false);
+          }}
+          onClose={() => setShowAddAccount(false)}
         />
       )}
 
@@ -8715,6 +8734,7 @@ function AccountEditor({
   symbol,
   assumedReturn,
   onAdd,
+  onClose,
 }: {
   draft: AccountDraft;
   setDraft: Dispatch<SetStateAction<AccountDraft>>;
@@ -8722,7 +8742,28 @@ function AccountEditor({
   symbol: string;
   assumedReturn: number;
   onAdd: () => void;
+  onClose: () => void;
 }) {
+  const firstFieldRef = useRef<HTMLSelectElement>(null);
+  // The parent re-renders on every keystroke with a fresh onClose; keep the latest in a ref so the
+  // effect below runs once per opening (it moves focus, so re-running it would steal the caret).
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Escape closes the popup; focus starts on the first field and goes back to whatever opened it.
+  useLayoutEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    firstFieldRef.current?.focus();
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") onCloseRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      opener?.focus();
+    };
+  }, []);
+
   const isDebt = draft.accountClass === "debt";
   const isLoan = isDebt && isLoanType(draft.type);
   const typeInfo = accountTypeOption(region, draft.accountClass, draft.type);
@@ -8735,165 +8776,184 @@ function AccountEditor({
   // Every field sits in the same two-column cell (control + hint slot), so the controls line up
   // whether or not they carry an "i" icon.
   return (
-    <article className="miniPanel accountEditorPanel">
-      <PanelTitle title="Add account" icon={<Landmark size={16} />} />
-      <div className="debtDraftGrid">
-        <div className="draftField">
-          <select className="accountClassSelect" value={draft.accountClass} onChange={(event) => changeClass(event.target.value as AccountClass)} aria-label="Account kind">
-            {accountClassOptions(region).map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <span className="hintSlot" />
-        </div>
-        <div className="draftField">
-          <select value={draft.type} onChange={(event) => setDraft((current) => ({ ...current, type: event.target.value as AccountType }))} aria-label="Account type">
-            {accountTypeOptions(region, draft.accountClass).map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          {typeInfo.info ? <InfoHint label={`What is a ${typeInfo.label}?`} text={typeInfo.info} /> : <span className="hintSlot" />}
-        </div>
-        <div className="draftField">
-          <input
-            value={draft.name}
-            placeholder="Account name"
-            onChange={(event) => setDraft((current) => ({ ...current, name: capitalizeFirst(event.target.value) }))}
-            onKeyDown={(event) => handleDraftEnter(event, onAdd)}
-            aria-label="Account name"
-          />
-          <span className="hintSlot" />
-        </div>
-        <div className="draftField">
-          <MoneyInput
-            ariaLabel="Current balance"
-            value={draft.balance}
-            symbol={symbol}
-            placeholder={isDebt ? "Current balance owed" : "Current balance"}
-            onChange={(value) => setDraft((current) => ({ ...current, balance: value }))}
-          />
-          <span className="hintSlot" />
-        </div>
-
-        {!isDebt && (
+    <div
+      className="modalBackdrop addAccountBackdrop"
+      role="presentation"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="addAccountModal accountEditorPanel" role="dialog" aria-modal="true" aria-labelledby="add-account-title">
+        <button className="iconButton addAccountClose" type="button" onClick={onClose} aria-label="Close">
+          <X size={18} />
+        </button>
+        <h2 id="add-account-title" className="addAccountTitle">
+          <Landmark size={18} />
+          Add account
+        </h2>
+        <div className="debtDraftGrid">
+          <div className="draftField">
+            <select ref={firstFieldRef} className="accountClassSelect" value={draft.accountClass} onChange={(event) => changeClass(event.target.value as AccountClass)} aria-label="Account kind">
+              {accountClassOptions(region).map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <span className="hintSlot" />
+          </div>
+          <div className="draftField">
+            <select value={draft.type} onChange={(event) => setDraft((current) => ({ ...current, type: event.target.value as AccountType }))} aria-label="Account type">
+              {accountTypeOptions(region, draft.accountClass).map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            {typeInfo.info ? <InfoHint label={`What is a ${typeInfo.label}?`} text={typeInfo.info} /> : <span className="hintSlot" />}
+          </div>
+          <div className="draftField">
+            <input
+              value={draft.name}
+              placeholder="Account name"
+              onChange={(event) => setDraft((current) => ({ ...current, name: capitalizeFirst(event.target.value) }))}
+              onKeyDown={(event) => handleDraftEnter(event, onAdd)}
+              aria-label="Account name"
+            />
+            <span className="hintSlot" />
+          </div>
           <div className="draftField">
             <MoneyInput
-              ariaLabel="Monthly contribution"
-              value={draft.monthlyContribution}
+              ariaLabel="Current balance"
+              value={draft.balance}
               symbol={symbol}
-              placeholder={payroll ? (region === "US" ? "Your monthly contribution from your paycheck" : "Your monthly contribution from your pay") : "Monthly contribution"}
-              onChange={(value) => setDraft((current) => ({ ...current, monthlyContribution: value }))}
+              placeholder={isDebt ? "Current balance owed" : "Current balance"}
+              onChange={(value) => setDraft((current) => ({ ...current, balance: value }))}
             />
-            {payroll ? (
-              <InfoHint
-                label="Contribution help"
-                text="Taken from pay before take-home, so it is not subtracted from your surplus. Employer matches, % of pay and limits can be set in the account's plan details once added."
-              />
-            ) : (
-              <span className="hintSlot" />
-            )}
+            <span className="hintSlot" />
           </div>
-        )}
 
-        <div className="draftField">
-          <input
-            value={draft.rate}
-            inputMode="decimal"
-            placeholder={draft.accountClass === "investment" ? `Expected return % (default ${assumedReturn})` : rateLabel(draft.accountClass, region)}
-            onChange={(event) => setDraft((current) => ({ ...current, rate: event.target.value }))}
-            aria-label={rateLabel(draft.accountClass, region)}
-          />
-          <InfoHint label="Rate help" text={rateHelp(draft.accountClass, region)} />
-        </div>
+          {!isDebt && (
+            <div className="draftField">
+              <MoneyInput
+                ariaLabel="Monthly contribution"
+                value={draft.monthlyContribution}
+                symbol={symbol}
+                placeholder={payroll ? (region === "US" ? "Your monthly contribution from your paycheck" : "Your monthly contribution from your pay") : "Monthly contribution"}
+                onChange={(value) => setDraft((current) => ({ ...current, monthlyContribution: value }))}
+              />
+              {payroll ? (
+                <InfoHint
+                  label="Contribution help"
+                  text="Taken from pay before take-home, so it is not subtracted from your surplus. Employer matches, % of pay and limits can be set in the account's plan details once added."
+                />
+              ) : (
+                <span className="hintSlot" />
+              )}
+            </div>
+          )}
 
-        <div className="draftField">
-          <input
-            value={draft.promoMonths}
-            inputMode="numeric"
-            placeholder={isDebt ? "Promo months left (0% or balance transfer)" : "Intro rate months (optional)"}
-            onChange={(event) => setDraft((current) => ({ ...current, promoMonths: event.target.value }))}
-            aria-label="Promo months"
-          />
-          <InfoHint
-            label="Promo period help"
-            text={
-              isDebt
-                ? "Months left before APR starts applying, as of today. It counts down by itself each month, and the forecast delays interest until this period ends."
-                : "If this account has an intro rate, how many months it lasts before the standard rate takes over."
-            }
-          />
-        </div>
+          <div className="draftField">
+            <input
+              value={draft.rate}
+              inputMode="decimal"
+              placeholder={draft.accountClass === "investment" ? `Expected return % (default ${assumedReturn})` : rateLabel(draft.accountClass, region)}
+              onChange={(event) => setDraft((current) => ({ ...current, rate: event.target.value }))}
+              aria-label={rateLabel(draft.accountClass, region)}
+            />
+            <InfoHint label="Rate help" text={rateHelp(draft.accountClass, region)} />
+          </div>
 
-        {isDebt ? (
-          <>
+          <div className="draftField">
+            <input
+              value={draft.promoMonths}
+              inputMode="numeric"
+              placeholder={isDebt ? "Promo months left (0% or balance transfer)" : "Intro rate months (optional)"}
+              onChange={(event) => setDraft((current) => ({ ...current, promoMonths: event.target.value }))}
+              aria-label="Promo months"
+            />
+            <InfoHint
+              label="Promo period help"
+              text={
+                isDebt
+                  ? "Months left before APR starts applying, as of today. It counts down by itself each month, and the forecast delays interest until this period ends."
+                  : "If this account has an intro rate, how many months it lasts before the standard rate takes over."
+              }
+            />
+          </div>
+
+          {isDebt ? (
+            <>
+              <div className="draftField">
+                <input
+                  value={draft.promoRate}
+                  inputMode="decimal"
+                  placeholder="Promo rate % (0 if interest-free)"
+                  onChange={(event) => setDraft((current) => ({ ...current, promoRate: event.target.value }))}
+                  aria-label="Promo rate"
+                />
+                <InfoHint label="Promo rate help" text="The rate during the promo months: 0 for an interest-free card, or the deal rate for a balance transfer (e.g. 2.9)." />
+              </div>
+              {!isLoan && (
+                <div className="draftField">
+                  <MoneyInput
+                    ariaLabel="Credit limit"
+                    value={draft.creditLimit}
+                    symbol={symbol}
+                    placeholder={draft.type === "overdraft" ? (region === "US" ? "Credit line limit" : "Overdraft limit") : "Credit limit"}
+                    onChange={(value) => setDraft((current) => ({ ...current, creditLimit: value }))}
+                  />
+                  <span className="hintSlot" />
+                </div>
+              )}
+              <div className="draftField">
+                <MoneyInput
+                  ariaLabel="Monthly payment"
+                  value={draft.minimumPayment}
+                  symbol={symbol}
+                  placeholder="Monthly payment"
+                  onChange={(value) => setDraft((current) => ({ ...current, minimumPayment: value }))}
+                />
+                {isLoan ? <InfoHint label="Loan payment help" text="The regular monthly payment. Term, repayment plan and a suggested payment can be set in the loan details once added." /> : <span className="hintSlot" />}
+              </div>
+              <div className="draftField">
+                <input
+                  value={draft.dueDay}
+                  inputMode="numeric"
+                  placeholder="Payment due day (1-31)"
+                  onChange={(event) => setDraft((current) => ({ ...current, dueDay: event.target.value }))}
+                  onKeyDown={(event) => handleDraftEnter(event, onAdd)}
+                  aria-label="Payment due day"
+                />
+                <InfoHint label="Payment date help" text="Day of the month the payment is due." />
+              </div>
+            </>
+          ) : (
             <div className="draftField">
               <input
                 value={draft.promoRate}
                 inputMode="decimal"
-                placeholder="Promo rate % (0 if interest-free)"
+                placeholder="Intro rate % (optional)"
                 onChange={(event) => setDraft((current) => ({ ...current, promoRate: event.target.value }))}
-                aria-label="Promo rate"
-              />
-              <InfoHint label="Promo rate help" text="The rate during the promo months: 0 for an interest-free card, or the deal rate for a balance transfer (e.g. 2.9)." />
-            </div>
-            {!isLoan && (
-              <div className="draftField">
-                <MoneyInput
-                  ariaLabel="Credit limit"
-                  value={draft.creditLimit}
-                  symbol={symbol}
-                  placeholder={draft.type === "overdraft" ? (region === "US" ? "Credit line limit" : "Overdraft limit") : "Credit limit"}
-                  onChange={(value) => setDraft((current) => ({ ...current, creditLimit: value }))}
-                />
-                <span className="hintSlot" />
-              </div>
-            )}
-            <div className="draftField">
-              <MoneyInput
-                ariaLabel="Monthly payment"
-                value={draft.minimumPayment}
-                symbol={symbol}
-                placeholder="Monthly payment"
-                onChange={(value) => setDraft((current) => ({ ...current, minimumPayment: value }))}
-              />
-              {isLoan ? <InfoHint label="Loan payment help" text="The regular monthly payment. Term, repayment plan and a suggested payment can be set in the loan details once added." /> : <span className="hintSlot" />}
-            </div>
-            <div className="draftField">
-              <input
-                value={draft.dueDay}
-                inputMode="numeric"
-                placeholder="Payment due day (1-31)"
-                onChange={(event) => setDraft((current) => ({ ...current, dueDay: event.target.value }))}
                 onKeyDown={(event) => handleDraftEnter(event, onAdd)}
-                aria-label="Payment due day"
+                aria-label="Intro rate"
               />
-              <InfoHint label="Payment date help" text="Day of the month the payment is due." />
+              <InfoHint label="Intro rate help" text="If the account has a promotional intro rate, enter it here. It applies for the intro months above." />
             </div>
-          </>
-        ) : (
-          <div className="draftField">
-            <input
-              value={draft.promoRate}
-              inputMode="decimal"
-              placeholder="Intro rate % (optional)"
-              onChange={(event) => setDraft((current) => ({ ...current, promoRate: event.target.value }))}
-              onKeyDown={(event) => handleDraftEnter(event, onAdd)}
-              aria-label="Intro rate"
-            />
-            <InfoHint label="Intro rate help" text="If the account has a promotional intro rate, enter it here. It applies for the intro months above." />
-          </div>
-        )}
+          )}
 
-        <button className="navCta inlineCta" type="button" onClick={onAdd}>
-          <Plus size={16} />
-          Add account
-        </button>
+          <div className="addAccountFooter">
+            <button className="commandButton" type="button" onClick={onClose}>
+              Cancel
+            </button>
+            <button className="navCta inlineCta" type="button" onClick={onAdd}>
+              <Plus size={16} />
+              Add account
+            </button>
+          </div>
+        </div>
       </div>
-    </article>
+    </div>
   );
 }
 
