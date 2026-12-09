@@ -261,22 +261,43 @@ test.describe("Income categories", () => {
   });
 });
 
-test.describe("Homepage hero", () => {
-  test("the hero window's expense column always has spending in it", async ({ page }) => {
+test.describe("Homepage", () => {
+  test("the sorted month is the importer's real output for the example statement", async ({ page }) => {
+    // Under reduced motion the sort is shown finished, as it is in the server-rendered HTML.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
-    const expenses = page.locator(".lp-mp--expense");
-    await expect(expenses).toContainText("Rent");
-    await expect(expenses).toContainText("Groceries");
-    await expect(expenses.locator(".lp-mp-sub")).not.toHaveText("0 items");
-    // Through the typing loop too: it never empties the column.
-    await page.waitForTimeout(2500);
-    await expect(expenses).toContainText("Rent");
+    await expect(page.locator(".lp-sort-stage")).toHaveAttribute("data-sort", "done");
+    const month = page.locator(".lp-month");
+    // Every statement line has a row on the month side, already sorted before any scrolling.
+    await expect(month.locator(".lp-row")).toHaveCount(10);
+    await expect(month.locator('[data-grp="Income"] .lp-row')).toContainText("Acme Salary");
+    await expect(month.locator('[data-grp="Subscriptions"] .lp-row')).toHaveCount(2);
+    await expect(month.locator('[data-grp="Food"]')).toContainText("Tesco Stores");
+    // Whatever the rules cannot place is shown as unsorted rather than guessed.
+    await expect(month.locator('[data-grp="Unsorted"]')).toContainText("Boots");
+    await expect(month.locator("[data-sum-left]")).toHaveText("£1,187.17");
+  });
+
+  test("scrolling through the sort moves every line across and ends on the same totals", async ({ page, isMobile }) => {
+    test.skip(isMobile, "Scroll-driven; the desktop run covers it");
+    await page.goto("/");
+    const stage = page.locator(".lp-sort-stage");
+    await expect(stage).toHaveAttribute("data-sort", "live");
+    const top = await page.locator('[data-section="sort"]').evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+    await page.evaluate((y) => window.scrollTo(0, y + 10), top);
+    await expect(page.locator("[data-tally]")).toHaveText(/^0 of 10 lines sorted$/);
+    const height = await page.locator('[data-section="sort"]').evaluate((el) => el.offsetHeight - window.innerHeight);
+    await page.evaluate(([y, h]) => window.scrollTo(0, y + h * 0.5), [top, height]);
+    await expect(page.locator("[data-tally]")).toHaveText(/^\d+ of 10 lines sorted$/);
+    await page.evaluate(([y, h]) => window.scrollTo(0, y + h), [top, height]);
+    await expect(page.locator("[data-tally]")).toContainText("10 lines read");
+    await expect(page.locator("[data-sum-left]")).toHaveText("£1,187.17");
   });
 
   test("each section carries a name for scroll-depth tracking", async ({ page }) => {
     await page.goto("/");
     const sections = await page.locator("[data-section]").evaluateAll((elements) => elements.map((element) => (element as HTMLElement).dataset.section));
-    expect(sections).toEqual(["hero", "csv", "ledger", "annual", "privacy", "banks", "compare", "resources", "faq", "closing"]);
+    expect(sections).toEqual(["hero", "sort", "subscriptions", "year", "privacy", "reference", "closing"]);
   });
 });
 

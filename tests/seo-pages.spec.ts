@@ -283,7 +283,7 @@ test.describe("Landing page and attribution", () => {
     await page.addInitScript(() => localStorage.setItem("onboardingComplete", "1"));
     await page.goto("/us/");
     await expect(page.getByRole("heading", { name: "Import from any US bank" })).toBeVisible();
-    await page.getByRole("button", { name: /Open the ledger/ }).click();
+    await page.getByRole("button", { name: "Open the tracker" }).first().click();
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByLabel("Country", { exact: true })).toHaveValue("US");
     expect(await page.evaluate(() => document.title)).toBe("Dashboard · The Income Tracker");

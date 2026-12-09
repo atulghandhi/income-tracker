@@ -41,9 +41,9 @@ try {
   const { renderLanding, LANDING_COPY, SITE, APP_VIEWS, VIEW_META, titleForView } = await server.ssrLoadModule('/src/prerender.tsx');
   const raw = await readFile(dist('index.html'), 'utf8');
 
-  // Reveal animation content in the initial HTML. React removes this style with
-  // the static markup, so normal interactions/animations remain unchanged.
-  const visible = '<style>html,body{overflow:auto!important}.lp-r,.lp-nav,.lp-csv-row{opacity:1!important;transform:none!important}.lp-hero-mock{pointer-events:none}</style>';
+  // Show the scroll engine's entrance content in the initial HTML (its stylesheet hides it until the
+  // engine runs). React removes this style with the static markup, so the motion is unchanged.
+  const visible = '<style>html,body{overflow:auto!important}[data-sc-cue],[data-sc-in],[data-sc-stagger]>*{opacity:1!important;transform:none!important}</style>';
 
   // ── UK homepage ──
   await writeFile(dist('index.html'), withBody(raw, renderLanding('GB') + visible));
