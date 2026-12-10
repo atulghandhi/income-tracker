@@ -145,7 +145,7 @@ export default function LandingPage({
     }
   }
 
-  function enter(cta: "nav" | "closing") {
+  function enter(cta: "closing") {
     track("landing_cta", { cta, region });
     remember();
     onEnter();
@@ -195,7 +195,7 @@ export default function LandingPage({
       if (!link || !link.closest(".lp-root")) return;
       const href = link.getAttribute("href") ?? "";
       if (!href.startsWith("/")) return;
-      const area = link.closest(".lp-footer") ? "footer" : link.closest(".lp-links") ? "nav" : (link.closest<HTMLElement>("[data-section]")?.dataset.section ?? "other");
+      const area = link.closest(".lp-footer") ? "footer" : (link.closest<HTMLElement>("[data-section]")?.dataset.section ?? "other");
       const dest = href.split("/")[1]?.replace(/\.html$/, "") || "home";
       track("landing_link", { area, dest, region });
     }
@@ -487,11 +487,13 @@ export default function LandingPage({
       {/* The two grounds and the seam: the page's only fixed chrome. */}
       <div className="lp-grounds" aria-hidden="true">
         <div className="lp-ground lp-ground--month" />
+        <div className="lp-seam-track">
+          <span className="lp-seam-line" />
+          <span className="lp-seam-label lp-seam-label--l">Before</span>
+          <span className="lp-seam-label lp-seam-label--r">After</span>
+        </div>
       </div>
       <nav className="lp-seam" aria-label="Page">
-        <span className="lp-seam-line" aria-hidden="true" />
-        <span className="lp-seam-label lp-seam-label--l" aria-hidden="true">Statement</span>
-        <span className="lp-seam-label lp-seam-label--r" aria-hidden="true">Month</span>
         <ol className="lp-stops">
           {STOPS.map((stop) => (
             <li key={stop.id}>
@@ -513,15 +515,11 @@ export default function LandingPage({
       </div>
 
       <main className="lp-page">
-        {/* ════ 1 · RECOGNITION: two grounds, two headlines, layered planes ════ */}
+        {/* ════ 1 · RECOGNITION: one sentence told across the seam, before and after ════ */}
         <section data-section="hero" data-sc-act="flow" className="lp-hero lp-split">
           <div className="lp-side lp-side--statement">
-            <a className="lp-brand" href={region === "US" ? "/us/" : "/"}>
-              <img src="/icon.svg" alt="" width={28} height={28} />
-              <span>The Income Tracker</span>
-            </a>
             <div className="lp-hero-copy">
-              <p className="lp-kicker">Your statement</p>
+              <p className="lp-kicker">Before</p>
               <p className="lp-display lp-display--statement">{copy.heroStatement}</p>
               <p className="lp-lede">{copy.heroStatementSub}</p>
             </div>
@@ -535,15 +533,18 @@ export default function LandingPage({
             </div>
           </div>
 
+          {/* The hinge of the sentence: it sits on the seam, pointing from the statement to the month. */}
+          <span className="lp-hinge" aria-hidden="true">
+            <ArrowRight size={20} />
+          </span>
+
           <div className="lp-side lp-side--month">
-            <nav className="lp-links" aria-label="Site">
-              {copy.nav.map((link) => <a key={link.href} href={link.href}>{link.label}</a>)}
-              <a href={copy.switchTo.href} hrefLang={copy.switchTo.region === "US" ? "en-US" : "en-GB"} onClick={() => rememberLandingRegion(copy.switchTo.region)}>{copy.switchTo.label}</a>
-              <button type="button" className="lp-btn lp-btn--quiet" onClick={() => enter("nav")}>Open the tracker</button>
-            </nav>
             <div className="lp-hero-copy">
-              <p className="lp-kicker">Your month</p>
-              <h1 className="lp-display lp-display--hero">Track income and spending without linking your bank.</h1>
+              <p className="lp-kicker lp-kicker--brand">
+                <img src="/icon.svg" alt="" width={20} height={20} />
+                After
+              </p>
+              <h1 className="lp-display lp-display--hero">Drop it into The Income Tracker. We'll read it for you.</h1>
               <p className="lp-lede">{copy.heroSub}</p>
               <div className="lp-actions">
                 <button type="button" className="lp-btn lp-btn--primary" onClick={() => pickFile("hero")}>

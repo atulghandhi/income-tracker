@@ -145,3 +145,14 @@ statement as a short strip so the `h1` and the import button sit in the first sc
 - Import: **Import a statement** (hero, close; also the whole page is a drop target).
 - Example data: **Try it with example data**.
 - Enter the app without importing: **Open the tracker** (seam cap only).
+
+---
+
+## Revision, 2026-12-10: the hero tells one sentence
+
+Owner feedback on the preview: the two sides read like two separate websites, and the header row added nothing. Changes:
+
+- The header row (brand, site links, "Open the tracker") is gone and the content moves up. The footer already carries every link, and the brand now sits in the After kicker.
+- The two hero headlines are one sentence told across the seam. **Before:** "Your bank statement already knows where your money went. It's all in there, written as TESCO STORES 4261 and TFL TRAVEL CHARGE. Nobody reads it." **After:** "Drop it into The Income Tracker. We'll read it for you."
+- A hinge (an arrow laid on the seam at headline height) carries the eye from one side to the other. The seam's line now sits under the page so the hinge covers it, and the seam labels read Before and After.
+- On a phone the sentence runs top to bottom: Before, a downward hinge, then After with the call to action. The example statement is dropped from the phone hero because the next act opens on it.

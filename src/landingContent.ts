@@ -82,8 +82,7 @@ export type LandingCopy = {
   locale: string;
   currency: string;
   meta: { title: string; description: string; socialDescription: string; keywords: string };
-  nav: Array<{ href: string; label: string }>;
-  /** The statement side of the first screen: one line and one sentence. */
+  /** The first screen tells one sentence across the seam: the statement side (before) and the month side (after). */
   heroStatement: string;
   heroStatementSub: string;
   heroSub: string;
@@ -117,15 +116,9 @@ const GB: LandingCopy = {
     socialDescription: "A free, private income and expense tracker for the UK. Import a CSV from any of 27 UK banks. No account, no bank login. Your data stays in your browser.",
     keywords: "income tracker, expense tracker, budget tracker UK, free budgeting app UK, budget app without open banking, CSV budget tracker, money dashboard alternative, moneyhub alternative, free YNAB alternative, self employed income tracker",
   },
-  nav: [
-    { href: "/import/", label: "Bank guides" },
-    { href: "/guides/", label: "Guides" },
-    { href: "/tools/", label: "Calculators" },
-    { href: "/compare/", label: "Compare" },
-  ],
-  heroStatement: "Your bank statement already knows where the money went.",
-  heroStatementSub: "Every UK bank lets you download one as CSV, OFX or PDF. Hardly anyone reads it.",
-  heroSub: "Drop in a statement and get your month sorted by category, subscriptions included. Free, and it stays on your device.",
+  heroStatement: "Your bank statement already knows where your money went.",
+  heroStatementSub: "It's all in there, written as TESCO STORES 4261 and TFL TRAVEL CHARGE. Nobody reads it.",
+  heroSub: "Your month sorted by category, with the subscriptions you forgot about and what's left over. Track income and spending without linking your bank. Free, and nothing leaves your device.",
   statementTitle: "Current account",
   statementMonth: "June",
   statement: [
@@ -188,13 +181,9 @@ const US: LandingCopy = {
     socialDescription: "A free, private income and expense tracker. Import a CSV or QFX file from your US bank. No Plaid, no bank login, no account. Your data stays in your browser.",
     keywords: "income tracker, expense tracker, free budget app, budget app without Plaid, budget app without linking bank, CSV budget tracker, Mint alternative, free YNAB alternative, Monarch alternative, paycheck budget",
   },
-  nav: [
-    { href: "/compare/vs-ynab.html", label: "vs YNAB" },
-    { href: "/templates/", label: "Templates" },
-  ],
-  heroStatement: "Your bank statement already knows where the money went.",
-  heroStatementSub: "Every US bank lets you download one as CSV, QFX or PDF. Hardly anyone reads it.",
-  heroSub: "Drop in a statement and get your month sorted by category, subscriptions included. Free, and it stays on your device.",
+  heroStatement: "Your bank statement already knows where your money went.",
+  heroStatementSub: "It's all in there, written as STARBUCKS 01182 and UBER *TRIP HELP.UBER.COM. Nobody reads it.",
+  heroSub: "Your month sorted by category, with the subscriptions you forgot about and what's left over. Track income and spending without linking your bank. Free, and nothing leaves your device.",
   statementTitle: "Checking account",
   statementMonth: "June",
   statement: [
