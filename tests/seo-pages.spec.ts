@@ -177,7 +177,7 @@ test.describe("Bank guides: promise, deliver, hand over", () => {
 test.describe("Landing page and attribution", () => {
   test("home page shows the bank grid, resources and FAQ for crawlers and people", async ({ page }) => {
     await page.goto("/");
-    await expect(page.locator("h1")).toContainText("Track income and spending");
+    await expect(page.locator("h1")).toContainText("We'll read it for you");
     await expect(page.locator(".lp-bank-grid a", { hasText: "Nationwide" })).toHaveAttribute("href", "/import/nationwide-csv.html");
     await expect(page.locator(".lp-faq-item dt").first()).toHaveText("Is The Income Tracker free?");
     await expect(page.locator(".lp-res-card", { hasText: "Compare apps" })).toBeVisible();
@@ -283,7 +283,7 @@ test.describe("Landing page and attribution", () => {
     await page.addInitScript(() => localStorage.setItem("onboardingComplete", "1"));
     await page.goto("/us/");
     await expect(page.getByRole("heading", { name: "Import from any US bank" })).toBeVisible();
-    await page.getByRole("button", { name: /Open the ledger/ }).click();
+    await page.getByRole("button", { name: "Open the tracker" }).first().click();
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByLabel("Country", { exact: true })).toHaveValue("US");
     expect(await page.evaluate(() => document.title)).toBe("Dashboard · The Income Tracker");
