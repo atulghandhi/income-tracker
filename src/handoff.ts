@@ -36,6 +36,13 @@ function openDb(): Promise<IDBDatabase> {
 // One read per page load: React's StrictMode runs effects twice in development,
 // and the second run must get the same file, not find the record already gone.
 let taken: Promise<File | null> | null = null;
+
+// The homepage's own drop zone lives in the same page as the app, so it hands the file over in
+// memory: the next takeHandoffFile() returns it, and the same import review opens.
+export function handOffFile(file: File): void {
+  taken = Promise.resolve(file);
+}
+
 export function takeHandoffFile(): Promise<File | null> {
   taken ??= readHandoffFile(Date.now());
   return taken;

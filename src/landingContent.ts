@@ -72,7 +72,9 @@ export function initialCountry(pathname: string, detected: CountryCode): Country
 
 // ─── Copy ────────────────────────────────────────────────────────────────────
 
-type Row = { name: string; amt: string };
+// A line exactly as a bank prints it. The homepage runs each one through the app's real importer
+// (cleanMerchantName, suggestCategory) to show what it becomes; nothing on the month side is typed in.
+export type StatementLine = { date: string; desc: string; out?: number; in?: number };
 
 export type LandingCopy = {
   region: RegionKey;
@@ -80,21 +82,19 @@ export type LandingCopy = {
   locale: string;
   currency: string;
   meta: { title: string; description: string; socialDescription: string; keywords: string };
-  nav: Array<{ href: string; label: string }>;
+  /** The first screen tells one sentence across the seam: the statement side (before) and the month side (after). */
+  heroStatement: string;
+  heroStatementSub: string;
   heroSub: string;
-  salaryLabel: string;
-  heroIncome: Row;
-  heroExpenses: [Row, Row];
-  /** Already in the month before the demo types anything, so the expense column is never empty. */
-  heroStandingExpenses: [Row, Row];
-  strip: string;
-  csvRows: ReadonlyArray<{ date: string; desc: string; amt: string; cat: string }>;
-  csvHeading: string;
-  csvBody: string;
-  miniIncomeLabel: string;
-  miniFood: { label: string; merchant: string; amt: string };
-  miniRows: Row[];
-  banksEyebrow: string;
+  statementTitle: string;
+  statementMonth: string;
+  statement: ReadonlyArray<StatementLine>;
+  sortHeading: string;
+  sortBody: string;
+  /** Three months of the same repeating charges, for the subscriptions act. */
+  repeats: ReadonlyArray<{ month: string; lines: ReadonlyArray<{ desc: string; amt: string; repeat: boolean }> }>;
+  /** What a bank login usually asks for: the form this app never shows. */
+  loginFields: ReadonlyArray<string>;
   banksHeading: string;
   banksBody: string;
   // UK banks link to their export guides; the US list is names only until US guides exist.
@@ -116,34 +116,31 @@ const GB: LandingCopy = {
     socialDescription: "A free, private income and expense tracker for the UK. Import a CSV from any of 27 UK banks. No account, no bank login. Your data stays in your browser.",
     keywords: "income tracker, expense tracker, budget tracker UK, free budgeting app UK, budget app without open banking, CSV budget tracker, money dashboard alternative, moneyhub alternative, free YNAB alternative, self employed income tracker",
   },
-  nav: [
-    { href: "/import/", label: "Bank guides" },
-    { href: "/guides/", label: "Guides" },
-    { href: "/tools/", label: "Calculators" },
-    { href: "/compare/", label: "Compare" },
+  heroStatement: "Your bank statement already knows where your money went.",
+  heroStatementSub: "It's all in there, written as TESCO STORES 4261 and TFL TRAVEL CHARGE. Nobody reads it.",
+  heroSub: "Your month sorted by category, with the subscriptions you forgot about and what's left over. Track income and spending without linking your bank. Free, and nothing leaves your device.",
+  statementTitle: "Current account",
+  statementMonth: "June",
+  statement: [
+    { date: "01 Jun", desc: "ACME LTD SALARY", in: 2410 },
+    { date: "01 Jun", desc: "LANDLORD RENT JUNE", out: 950 },
+    { date: "02 Jun", desc: "COUNCIL TAX", out: 142 },
+    { date: "04 Jun", desc: "THAMES WATER DD", out: 38.5 },
+    { date: "06 Jun", desc: "TESCO STORES 4261", out: 42.61 },
+    { date: "09 Jun", desc: "TFL TRAVEL CHARGE", out: 12.4 },
+    { date: "11 Jun", desc: "PRET A MANGER 0391", out: 6.85 },
+    { date: "14 Jun", desc: "NETFLIX.COM", out: 10.99 },
+    { date: "17 Jun", desc: "SPOTIFY P1A2B3C4", out: 10.99 },
+    { date: "20 Jun", desc: "BOOTS 1182 LONDON", out: 8.49 },
   ],
-  heroSub: "A month-by-month ledger for your income and expenses. Download a CSV from Barclays, HSBC, Monzo or Starling and import it in seconds. No account connection needed.",
-  salaryLabel: "Salary",
-  heroIncome: { name: "Interest", amt: "78.00" },
-  heroExpenses: [{ name: "Costa Coffee", amt: "4.20" }, { name: "Work commute", amt: "120.00" }],
-  heroStandingExpenses: [{ name: "Rent", amt: "1150.00" }, { name: "Groceries", amt: "286.40" }],
-  strip: "No open banking. No Plaid. No third-party access to your accounts. Just a CSV file you download yourself.",
-  csvRows: [
-    { date: "13 Jun", desc: "TESCO EXTRA 4261", amt: "42.61", cat: "Food" },
-    { date: "12 Jun", desc: "SOUTHERN RAIL", amt: "12.40", cat: "Transport" },
-    { date: "11 Jun", desc: "COSTA COFFEE", amt: "4.35", cat: "Eating out" },
-    { date: "09 Jun", desc: "BUPA DENTAL PLAN", amt: "75.00", cat: "Health" },
+  sortHeading: "Import from any UK bank",
+  sortBody: "Download a statement from Barclays, HSBC, Monzo, Starling or any other bank and drop it in. Every line is read, tidied and put in a category on your device.",
+  repeats: [
+    { month: "April", lines: [{ desc: "NETFLIX.COM", amt: "10.99", repeat: true }, { desc: "TESCO STORES 3412", amt: "61.20", repeat: false }, { desc: "SPOTIFY P1A2B3C4", amt: "10.99", repeat: true }, { desc: "PUREGYM LTD", amt: "32.00", repeat: true }] },
+    { month: "May", lines: [{ desc: "PUREGYM LTD", amt: "32.00", repeat: true }, { desc: "NETFLIX.COM", amt: "10.99", repeat: true }, { desc: "DELIVEROO", amt: "18.40", repeat: false }, { desc: "SPOTIFY P1A2B3C4", amt: "10.99", repeat: true }] },
+    { month: "June", lines: [{ desc: "NETFLIX.COM", amt: "10.99", repeat: true }, { desc: "SPOTIFY P1A2B3C4", amt: "10.99", repeat: true }, { desc: "PUREGYM LTD", amt: "32.00", repeat: true }, { desc: "TFL TRAVEL CHARGE", amt: "12.40", repeat: false }] },
   ],
-  csvHeading: "Import from any UK bank",
-  csvBody: "Download a statement from Barclays, HSBC, Monzo or Starling. Drop the CSV into the app. Dates, descriptions and amounts are read automatically.",
-  miniIncomeLabel: "Salary (BACS)",
-  miniFood: { label: "Food", merchant: "Tesco Extra", amt: "42.61" },
-  miniRows: [
-    { name: "Southern Rail", amt: "12.40" },
-    { name: "Costa Coffee", amt: "4.35" },
-    { name: "Dentist (Bupa)", amt: "75.00" },
-  ],
-  banksEyebrow: "Works with your bank",
+  loginFields: ["Customer number", "Passcode", "Memorable word: characters 2, 5 and 7"],
   banksHeading: "CSV export guides for UK banks",
   banksBody: "Every major UK bank lets you download your own transactions. Pick yours for the exact steps, then import the file here.",
   bankNames: null,
@@ -184,32 +181,31 @@ const US: LandingCopy = {
     socialDescription: "A free, private income and expense tracker. Import a CSV or QFX file from your US bank. No Plaid, no bank login, no account. Your data stays in your browser.",
     keywords: "income tracker, expense tracker, free budget app, budget app without Plaid, budget app without linking bank, CSV budget tracker, Mint alternative, free YNAB alternative, Monarch alternative, paycheck budget",
   },
-  nav: [
-    { href: "/compare/vs-ynab.html", label: "vs YNAB" },
-    { href: "/templates/", label: "Templates" },
+  heroStatement: "Your bank statement already knows where your money went.",
+  heroStatementSub: "It's all in there, written as STARBUCKS 01182 and UBER *TRIP HELP.UBER.COM. Nobody reads it.",
+  heroSub: "Your month sorted by category, with the subscriptions you forgot about and what's left over. Track income and spending without linking your bank. Free, and nothing leaves your device.",
+  statementTitle: "Checking account",
+  statementMonth: "June",
+  statement: [
+    { date: "Jun 01", desc: "ACME CORP PAYROLL", in: 2850 },
+    { date: "Jun 01", desc: "RENT PAYMENT ZELLE", out: 1650 },
+    { date: "Jun 03", desc: "CITY OF AUSTIN WATER", out: 46.2 },
+    { date: "Jun 05", desc: "STARBUCKS 01182", out: 5.45 },
+    { date: "Jun 07", desc: "UBER *TRIP HELP.UBER.COM", out: 18.2 },
+    { date: "Jun 10", desc: "NETFLIX.COM", out: 15.49 },
+    { date: "Jun 12", desc: "SPOTIFY USA", out: 11.99 },
+    { date: "Jun 14", desc: "WHOLEFDS MKT 10234", out: 42.61 },
+    { date: "Jun 16", desc: "APPLE.COM/BILL", out: 2.99 },
+    { date: "Jun 19", desc: "SHELL OIL 57442110", out: 38.2 },
   ],
-  heroSub: "A month-by-month ledger for your income and expenses. Download a CSV from Chase, Bank of America or Wells Fargo and import it in seconds. Nothing connects to your bank.",
-  salaryLabel: "Paycheck",
-  heroIncome: { name: "Interest", amt: "78.00" },
-  heroExpenses: [{ name: "Starbucks", amt: "5.45" }, { name: "Gas", amt: "45.00" }],
-  heroStandingExpenses: [{ name: "Rent", amt: "1650.00" }, { name: "Groceries", amt: "312.80" }],
-  strip: "No Plaid, no bank passwords and no third-party access to your accounts. You download a file from your bank and import it yourself.",
-  csvRows: [
-    { date: "Jun 13", desc: "WHOLEFDS MKT 10234", amt: "42.61", cat: "Food" },
-    { date: "Jun 12", desc: "SHELL OIL 5744", amt: "38.20", cat: "Transportation" },
-    { date: "Jun 11", desc: "STARBUCKS STORE 1182", amt: "5.45", cat: "Eating out" },
-    { date: "Jun 09", desc: "CVS/PHARMACY 0412", amt: "24.99", cat: "Medical" },
+  sortHeading: "Import from any US bank",
+  sortBody: "Download your transactions from Chase, Bank of America, Capital One or any other bank and drop the file in. Every line is read, tidied and put in a category on your device.",
+  repeats: [
+    { month: "April", lines: [{ desc: "NETFLIX.COM", amt: "15.49", repeat: true }, { desc: "KROGER #0412", amt: "64.10", repeat: false }, { desc: "SPOTIFY USA", amt: "11.99", repeat: true }, { desc: "PLANET FITNESS", amt: "24.99", repeat: true }] },
+    { month: "May", lines: [{ desc: "PLANET FITNESS", amt: "24.99", repeat: true }, { desc: "NETFLIX.COM", amt: "15.49", repeat: true }, { desc: "DOORDASH*CHIPOTLE", amt: "21.30", repeat: false }, { desc: "SPOTIFY USA", amt: "11.99", repeat: true }] },
+    { month: "June", lines: [{ desc: "NETFLIX.COM", amt: "15.49", repeat: true }, { desc: "SPOTIFY USA", amt: "11.99", repeat: true }, { desc: "PLANET FITNESS", amt: "24.99", repeat: true }, { desc: "SHELL OIL 57442110", amt: "38.20", repeat: false }] },
   ],
-  csvHeading: "Import from any US bank",
-  csvBody: "Download your transactions from Chase, Bank of America or Capital One as a CSV or QFX file. Drop it into the app and the dates, descriptions and amounts are read automatically.",
-  miniIncomeLabel: "Paycheck (direct deposit)",
-  miniFood: { label: "Food", merchant: "Whole Foods", amt: "42.61" },
-  miniRows: [
-    { name: "Shell", amt: "38.20" },
-    { name: "Starbucks", amt: "5.45" },
-    { name: "CVS Pharmacy", amt: "24.99" },
-  ],
-  banksEyebrow: "Works with your bank",
+  loginFields: ["Username", "Password", "One-time passcode"],
   banksHeading: "Download a file from your bank, then import it",
   banksBody: "Most US banks and card issuers let you download transactions from their website as CSV, QFX or OFX. Pick the date range, save the file and drop it in.",
   bankNames: ["Chase", "Bank of America", "Wells Fargo", "Capital One", "Citi", "U.S. Bank", "PNC", "Ally", "Discover", "American Express"],

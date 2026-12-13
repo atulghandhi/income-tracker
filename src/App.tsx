@@ -10,7 +10,7 @@ import FramePicker from "./FramePicker";
 import CommandPalette, { type PaletteItem } from "./CommandPalette";
 import TransactionPeek, { type PeekTarget } from "./TransactionPeek";
 import { isApple, matchShortcut, SHORTCUTS } from "./shortcuts";
-import { hashRequestsHandoff, takeHandoffFile } from "./handoff";
+import { handOffFile, hashRequestsHandoff, takeHandoffFile } from "./handoff";
 import Onboarding, { type OnboardingResult } from "./Onboarding";
 import type { CSSProperties, Dispatch, DragEvent, FormEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, Ref, SetStateAction } from "react";
 import {
@@ -4566,7 +4566,25 @@ function App() {
     // "Contact us" would set state with nothing rendered. Render it here too.
     return (
       <>
-        <LandingPage region={landingRegion} onEnter={() => setShowLanding(false)} onFeedback={() => setShowFeedbackModal(true)} />
+        <LandingPage
+          region={landingRegion}
+          onEnter={() => setShowLanding(false)}
+          onFeedback={() => setShowFeedbackModal(true)}
+          // The homepage's drop zone: the same import review a bank guide's hand-off opens.
+          onImportFile={(file) => {
+            handOffFile(file);
+            setHandoffPending(true);
+          }}
+          // Example data only ever fills an empty ledger; someone with their own data just goes in.
+          onTrySample={() => {
+            if (hasLocalData(ledger)) {
+              setShowLanding(false);
+              setToast("Your own ledger is already here, so the example data was not loaded");
+              return;
+            }
+            loadSampleData(landingRegion === "US" ? "US" : "GB");
+          }}
+        />
         {showFeedbackModal && (
           <FeedbackModal
             userId={user?.id}
