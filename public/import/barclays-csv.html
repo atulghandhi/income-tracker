@@ -226,6 +226,13 @@
   .drop-msg { margin: 12px 0 0; font-size: 0.9rem; color: var(--warn); }
   .drop-msg:empty { display: none; }
   .drop input:focus-visible + a, .drop label:focus-within { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
+  /* exp-004: the same drop zone, offered again under "In short" for readers who already have the file. */
+  .drop-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: -8px 0 24px; padding: 12px 16px; background: var(--accent-wash); border: 1px dashed var(--accent-line); border-radius: 12px; transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out); }
+  .drop-top.over { background: var(--well); border-color: var(--accent-ink); }
+  .drop-top.busy { opacity: 0.7; pointer-events: none; }
+  .drop-top span { color: var(--ink-strong); font-weight: 600; font-size: 0.96rem; }
+  .drop-top .btn { padding: 9px 16px; font-size: 0.92rem; }
+  .drop-top .drop-msg { flex-basis: 100%; margin: 0; }
   .preview { margin: 18px 0; background: var(--canvas); border: 1px solid var(--line-strong); border-radius: 14px; overflow: hidden; font-size: 0.93rem; }
   .preview-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: var(--well); color: var(--ink-strong); font-weight: 700; }
   .preview-sur { font-weight: 500; color: var(--ink-soft); font-size: 0.88rem; }
@@ -450,6 +457,11 @@
       <h1>How to export your Barclays statement to CSV</h1>
       <p class="meta">By The Income Tracker · Updated 16 November 2026</p>
       <div class="tldr"><strong>In short</strong><p>Yes, you can. Log in to Barclays Online Banking on a computer (the app cannot export CSV), open the account, pick a date range and export as <strong>CSV</strong>. The mobile app cannot do it. Then drop that file into The Income Tracker to see it as a budget, free and with no bank login.</p></div>
+      <div class="drop-top" id="droptop">
+        <span>Already downloaded your Barclays file?</span>
+        <label class="btn" for="dropfile" data-track="drop_pick" data-ref="import-barclays-csv" data-pos="top">Open it in the tracker</label>
+        <p class="drop-msg" id="droptopmsg" role="status" aria-live="polite"></p>
+      </div>
       <dl class="glance" aria-label="Barclays export at a glance">
         <div><dt>CSV export?</dt><dd>Yes, and it is free.</dd></div>
         <div><dt>From the mobile app?</dt><dd>No. The Barclays app cannot export a file. Use Online Banking on a computer.</dd></div>
@@ -474,7 +486,7 @@
           <span>It opens in the tracker with every transaction sorted by month, ready to categorise. The file stays in your browser and is never uploaded. No account, no bank login.</span>
         </div>
         <div class="drop-actions">
-          <label class="btn" for="dropfile">Choose the file</label>
+          <label class="btn" for="dropfile" data-track="drop_pick" data-ref="import-barclays-csv" data-pos="bottom">Choose the file</label>
           <input class="sr" type="file" id="dropfile" accept=".csv,.ofx,.qfx,.qif,.txt,.pdf,text/csv,application/pdf" />
           <a class="drop-alt" href="/#ref=import-barclays-csv" data-track="cta_click" data-ref="import-barclays-csv">No file yet? Open the tracker &rarr;</a>
         </div>
@@ -613,7 +625,7 @@ window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments)};
   window.addEventListener("unhandledrejection",function(e){reportError("rejection",e.reason);});
   document.addEventListener("click",function(ev){
     var t=ev.target;if(!t||!t.closest)return;var el=t.closest("[data-track]");if(!el)return;
-    track(el.getAttribute("data-track"),{ref:el.getAttribute("data-ref")||"",href:el.getAttribute("href")||""});
+    track(el.getAttribute("data-track"),{ref:el.getAttribute("data-ref")||"",href:el.getAttribute("href")||"",pos:el.getAttribute("data-pos")||undefined});
   });
   // Which search engine or site sent the visitor: a name from a short list, never the URL or the query.
   function source(){try{var r=document.referrer;if(!r)return "direct";var h=new URL(r).hostname.replace(/^www\./,"");if(h===location.hostname.replace(/^www\./,""))return "internal";var m=/(bing|google|duckduckgo|yahoo|ecosia|brave|startpage|yandex|chatgpt|openai|perplexity|copilot|claude|gemini|reddit|facebook|moneysavingexpert)/.exec(h);return m?m[1]:"other";}catch(e){return "other";}}
@@ -642,15 +654,18 @@ window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments)};
 (function(){
   var zone=document.getElementById("drop");if(!zone)return;
   var input=document.getElementById("dropfile"),msg=document.getElementById("dropmsg"),ref=zone.getAttribute("data-ref")||"import";
+  var top=document.getElementById("droptop"),topMsg=document.getElementById("droptopmsg");
+  // Which copy of the drop zone the file came through (exp-004): the shortcut under "In short", or the full one.
+  var pos="bottom";
   var appUrl="/ledger#ref="+encodeURIComponent(ref);
-  function say(t){msg.textContent=t;}
+  function say(t){msg.textContent=pos==="top"?"":t;if(topMsg)topMsg.textContent=pos==="top"?t:"";}
   function ext(n){var m=/\.([a-z0-9]+)$/i.exec(n||"");return m?m[1].toLowerCase():"none";}
-  function manual(){say("Your browser would not hold the file for the next page. Open the tracker and add it from Settings, Import data.");zone.classList.remove("busy");}
+  function manual(){say("Your browser would not hold the file for the next page. Open the tracker and add it from Settings, Import data.");zone.classList.remove("busy");if(top)top.classList.remove("busy");}
   function take(file){
     if(!file)return;
     if(!/^(csv|ofx|qfx|qif|txt|pdf)$/.test(ext(file.name))){say("That does not look like a statement. Use the CSV, OFX, QIF or PDF your bank gave you.");return;}
     if(file.size>20*1024*1024){say("That file is over 20 MB. Export a shorter date range and try again.");return;}
-    zone.classList.add("busy");say("Opening "+file.name+" in the tracker…");
+    zone.classList.add("busy");if(top)top.classList.add("busy");say("Opening "+file.name+" in the tracker…");
     var reader=new FileReader();
     reader.onerror=manual;
     reader.onload=function(){
@@ -663,7 +678,7 @@ window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments)};
             var db=open.result,tx=db.transaction("files","readwrite");
             tx.objectStore("files").put({name:file.name,type:file.type||"",bytes:reader.result,at:Date.now()},"pending");
             tx.onerror=manual;
-            tx.oncomplete=function(){db.close();if(window.itTrack)window.itTrack("file_handoff",{ref:ref,format:ext(file.name)});zone.classList.remove("busy");if(window.itHandoff)window.itHandoff(zone);location.href=appUrl+"&handoff=1";};
+            tx.oncomplete=function(){db.close();if(window.itTrack)window.itTrack("file_handoff",{ref:ref,format:ext(file.name),pos:pos});zone.classList.remove("busy");if(top)top.classList.remove("busy");if(window.itHandoff)window.itHandoff(zone);location.href=appUrl+"&handoff=1";};
           }catch(e){manual();}
         };
       }catch(e){manual();}
@@ -671,9 +686,15 @@ window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments)};
     reader.readAsArrayBuffer(file);
   }
   input.addEventListener("change",function(){take(input.files&&input.files[0]);});
-  ["dragenter","dragover"].forEach(function(n){zone.addEventListener(n,function(e){e.preventDefault();zone.classList.add("over");});});
-  ["dragleave","drop"].forEach(function(n){zone.addEventListener(n,function(e){e.preventDefault();zone.classList.remove("over");});});
-  zone.addEventListener("drop",function(e){take(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]);});
+  [[zone,"bottom"],[top,"top"]].forEach(function(z){
+    var el=z[0];if(!el)return;
+    el.addEventListener("click",function(e){if(e.target&&e.target.closest&&e.target.closest("label"))pos=z[1];});
+    ["dragenter","dragover"].forEach(function(n){el.addEventListener(n,function(e){e.preventDefault();el.classList.add("over");});});
+    ["dragleave","drop"].forEach(function(n){el.addEventListener(n,function(e){e.preventDefault();el.classList.remove("over");});});
+    el.addEventListener("drop",function(e){pos=z[1];take(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]);});
+  });
+  // Whether readers ever reach the full drop zone below the steps: once per page view.
+  if(window.IntersectionObserver&&window.itTrack){var seen=new IntersectionObserver(function(es){if(es.some(function(x){return x.isIntersecting;})){seen.disconnect();window.itTrack("drop_zone_seen",{ref:ref});}},{threshold:0.5});seen.observe(zone);}
   // A file dropped anywhere else on the page would otherwise navigate away to it.
   window.addEventListener("dragover",function(e){e.preventDefault();});
   window.addEventListener("drop",function(e){e.preventDefault();});

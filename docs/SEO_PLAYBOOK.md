@@ -81,6 +81,7 @@ Also changed: the savings tracker page now says "spreadsheet" (query: "free savi
 
 - Bing Webmaster Tools, 28 days after deploy against the 28 before: clicks and CTR on `/import/*` pages. Position should hold; CTR is the number that should move.
 - PostHog: `static_pageview` now carries `source` (bing, google, duckduckgo, chatgpt and so on, a name from a short list and never a URL or query). `file_handoff` fires on the guide when a file is dropped, `handoff_import` in the app when it is collected. The funnel is `static_pageview` on `/import/*` to `file_handoff` to `import_committed`.
+- Bank guides also send `drop_pick` (the Choose the file / Open it in the tracker button was clicked, with `pos` `top` or `bottom`) and `drop_zone_seen` (the full drop zone below the steps came half into view, once per page view). `file_handoff` carries the same `pos`. The top shortcut is growth-loop experiment exp-004 (December 2026).
 - If `file_handoff` is rare while `cta_click` on the "No file yet?" link is common, people are reading the guide before they have exported anything. Then the next step is a reminder to come back, not a bigger drop zone.
 
 Untested and worth an experiment next: every other CTA on the site still goes to the homepage. Sending `#ref=` arrivals straight into the app is the obvious trial, but the homepage also does the explaining for someone with no file, so measure it first.

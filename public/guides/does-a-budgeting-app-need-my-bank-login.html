@@ -226,6 +226,13 @@
   .drop-msg { margin: 12px 0 0; font-size: 0.9rem; color: var(--warn); }
   .drop-msg:empty { display: none; }
   .drop input:focus-visible + a, .drop label:focus-within { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
+  /* exp-004: the same drop zone, offered again under "In short" for readers who already have the file. */
+  .drop-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: -8px 0 24px; padding: 12px 16px; background: var(--accent-wash); border: 1px dashed var(--accent-line); border-radius: 12px; transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out); }
+  .drop-top.over { background: var(--well); border-color: var(--accent-ink); }
+  .drop-top.busy { opacity: 0.7; pointer-events: none; }
+  .drop-top span { color: var(--ink-strong); font-weight: 600; font-size: 0.96rem; }
+  .drop-top .btn { padding: 9px 16px; font-size: 0.92rem; }
+  .drop-top .drop-msg { flex-basis: 100%; margin: 0; }
   .preview { margin: 18px 0; background: var(--canvas); border: 1px solid var(--line-strong); border-radius: 14px; overflow: hidden; font-size: 0.93rem; }
   .preview-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: var(--well); color: var(--ink-strong); font-weight: 700; }
   .preview-sur { font-weight: 500; color: var(--ink-soft); font-size: 0.88rem; }
@@ -527,7 +534,7 @@ window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments)};
   window.addEventListener("unhandledrejection",function(e){reportError("rejection",e.reason);});
   document.addEventListener("click",function(ev){
     var t=ev.target;if(!t||!t.closest)return;var el=t.closest("[data-track]");if(!el)return;
-    track(el.getAttribute("data-track"),{ref:el.getAttribute("data-ref")||"",href:el.getAttribute("href")||""});
+    track(el.getAttribute("data-track"),{ref:el.getAttribute("data-ref")||"",href:el.getAttribute("href")||"",pos:el.getAttribute("data-pos")||undefined});
   });
   // Which search engine or site sent the visitor: a name from a short list, never the URL or the query.
   function source(){try{var r=document.referrer;if(!r)return "direct";var h=new URL(r).hostname.replace(/^www\./,"");if(h===location.hostname.replace(/^www\./,""))return "internal";var m=/(bing|google|duckduckgo|yahoo|ecosia|brave|startpage|yandex|chatgpt|openai|perplexity|copilot|claude|gemini|reddit|facebook|moneysavingexpert)/.exec(h);return m?m[1]:"other";}catch(e){return "other";}}

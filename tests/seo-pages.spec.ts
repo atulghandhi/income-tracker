@@ -160,6 +160,62 @@ test.describe("Bank guides: promise, deliver, hand over", () => {
     expect(left).toBeNull();
   });
 
+  // exp-004 (growth loop 2026-12-15): the same drop zone, offered again under "In short".
+  test("the shortcut under the short answer hands the file over too, and says which one was used", async ({ page }) => {
+    await page.goto("/import/monzo-csv.html");
+    const top = page.locator("#droptop");
+    await expect(top).toContainText("Already downloaded your Monzo file?");
+    // It sits above the at-a-glance table, so it is on the first screen.
+    const box = await top.boundingBox();
+    expect(box && box.y < (page.viewportSize()?.height ?? 0) * 1.2).toBe(true);
+    // Record events across the hop to the app (the build has no PostHog key, so read them here).
+    await page.evaluate(() => {
+      const w = window as unknown as { itTrack: (name: string, props: Record<string, unknown>) => void };
+      const original = w.itTrack;
+      w.itTrack = (name, props) => {
+        const seen = JSON.parse(sessionStorage.getItem("qa_events") || "[]");
+        seen.push({ name, ...props });
+        sessionStorage.setItem("qa_events", JSON.stringify(seen));
+        original(name, props);
+      };
+    });
+    const chooser = page.waitForEvent("filechooser");
+    await top.getByText("Open it in the tracker").click();
+    // The click itself is counted by the page's own tracker.
+    const picks = await page.evaluate(() =>
+      ((window as unknown as { vaq?: unknown[][] }).vaq || []).map((c) => c[1] as { name?: string; data?: Record<string, unknown> }).filter((e) => e?.name === "drop_pick").map((e) => e.data),
+    );
+    expect(picks).toContainEqual(expect.objectContaining({ ref: "import-monzo-csv", pos: "top" }));
+    await (await chooser).setFiles({
+      name: "monzo-november.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("Date,Description,Amount\n2026-11-01,Salary,2480.00\n2026-11-02,Tesco,-42.10\n"),
+    });
+    await page.waitForURL(/\/ledger/);
+    await expect(page.getByRole("dialog", { name: "monzo-november.csv" })).toBeVisible({ timeout: 15_000 });
+    const events = await page.evaluate(() => JSON.parse(sessionStorage.getItem("qa_events") || "[]"));
+    expect(events).toContainEqual(expect.objectContaining({ name: "file_handoff", ref: "import-monzo-csv", format: "csv", pos: "top" }));
+  });
+
+  test("a bank guide reports once when its full drop zone comes into view, and errors show where the file was picked", async ({ page }) => {
+    await page.goto("/import/monzo-csv.html");
+    const seen = () => page.evaluate(() => ((window as unknown as { vaq?: unknown[][] }).vaq || []).filter((c) => (c[1] as { name?: string })?.name === "drop_zone_seen").length);
+    expect(await seen()).toBe(0);
+    await page.locator("#drop").scrollIntoViewIfNeeded();
+    await expect.poll(seen).toBe(1);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator("#drop").scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    expect(await seen()).toBe(1);
+
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const chooser = page.waitForEvent("filechooser");
+    await page.locator("#droptop").getByText("Open it in the tracker").click();
+    await (await chooser).setFiles({ name: "holiday.png", mimeType: "image/png", buffer: Buffer.from("not a statement") });
+    await expect(page.locator("#droptopmsg")).toContainText("does not look like a statement");
+    await expect(page.locator("#dropmsg")).toBeEmpty();
+  });
+
   test("arriving for a handoff with no file waiting falls back to the normal first run", async ({ page }) => {
     await page.goto("/ledger#ref=import-monzo-csv&handoff=1");
     await expect(page.getByRole("dialog", { name: "First-time setup" })).toBeVisible({ timeout: 15_000 });

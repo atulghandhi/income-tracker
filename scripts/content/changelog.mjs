@@ -4,6 +4,12 @@
 
 export const CHANGELOG = [
   {
+    date: "2026-12-15",
+    title: "Bank guides: open your file from the top, and clearer import errors",
+    body:
+      "If you already have your statement when you land on a bank guide, you no longer need to scroll past the steps: a short Open it in the tracker bar sits right under the quick answer and does the same as the drop zone further down. In the app, a statement that cannot be read now always opens the review screen with a message saying what to do, instead of a brief Import failed. If the PDF reader fails to load (a dropped connection, for example), trying again now works without reloading the page.",
+  },
+  {
     date: "2026-12-01",
     title: "Start with your bank statement",
     body:

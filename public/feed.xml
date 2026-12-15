@@ -8,6 +8,13 @@
     <language>en-gb</language>
     <lastBuildDate>Tue, 08 Sep 2026 09:00:00 GMT</lastBuildDate>
     <item>
+      <title>Update: Bank guides: open your file from the top, and clearer import errors</title>
+      <link>https://www.theincometracker.com/whats-new.html</link>
+      <guid isPermaLink="true">https://www.theincometracker.com/whats-new.html#2026-12-15-bank-guides-open-your-file-from-the-top-</guid>
+      <pubDate>Tue, 15 Dec 2026 09:00:00 GMT</pubDate>
+      <description>If you already have your statement when you land on a bank guide, you no longer need to scroll past the steps: a short Open it in the tracker bar sits right under the quick answer and does the same as the drop zone further down. In the app, a statement that cannot be read now always opens the review screen with a message saying what to do, instead of a brief Import failed. If the PDF reader fails to load (a dropped connection, for example), trying again now works without reloading the page.</description>
+    </item>
+    <item>
       <title>Update: Start with your bank statement</title>
       <link>https://www.theincometracker.com/whats-new.html</link>
       <guid isPermaLink="true">https://www.theincometracker.com/whats-new.html#2026-12-01-start-with-your-bank-statement</guid>
@@ -279,13 +286,6 @@
       <guid isPermaLink="true">https://www.theincometracker.com/templates/monthly-budget-planner-template.html</guid>
       <pubDate>Tue, 08 Sep 2026 09:00:00 GMT</pubDate>
       <description>A free UK monthly budget planner template as a plain CSV. Open it in Excel or Google Sheets, or import it into The Income Tracker for live totals. No sign-up.</description>
-    </item>
-    <item>
-      <title>Money Dashboard alternative: a free replacement</title>
-      <link>https://www.theincometracker.com/compare/money-dashboard-alternative.html</link>
-      <guid isPermaLink="true">https://www.theincometracker.com/compare/money-dashboard-alternative.html</guid>
-      <pubDate>Tue, 08 Sep 2026 09:00:00 GMT</pubDate>
-      <description>Money Dashboard shut down on 31 October 2023. The Income Tracker is a free alternative: a multi-account monthly view, no bank connection, data on your device.</description>
     </item>
   </channel>
 </rss>
