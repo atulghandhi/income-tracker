@@ -6,7 +6,7 @@
 // The PDF never leaves the browser: pdf.js runs locally, the worker is served
 // from this origin, and only the extracted text reaches the review screen.
 
-import { readPdfPages, type PdfjsLike, type PdfPageText } from "./pdfImporter";
+import { PdfImportError, readPdfPages, type PdfjsLike, type PdfPageText } from "./pdfImporter";
 
 let loader: Promise<PdfjsLike> | null = null;
 
@@ -21,7 +21,23 @@ function loadPdfjs(): Promise<PdfjsLike> {
   return loader;
 }
 
-export async function extractPdfPages(data: ArrayBuffer): Promise<PdfPageText[]> {
-  const pdfjs = await loadPdfjs();
+// Loads pdf.js through `load` and reads the pages. Exported with the loader as a
+// parameter so the tests can stand in a loader that fails.
+export async function extractPdfPagesWith(load: () => Promise<PdfjsLike>, data: ArrayBuffer, onLoadFailed?: () => void): Promise<PdfPageText[]> {
+  let pdfjs: PdfjsLike;
+  try {
+    pdfjs = await load();
+  } catch {
+    // A dropped connection, or a tab left open across a deploy so the old chunk is gone.
+    // Forget the failed load so the next try fetches again instead of failing forever.
+    onLoadFailed?.();
+    throw new PdfImportError("The PDF reader didn’t load. Check your connection and try again. If it keeps happening, reload the page.", "reader_load");
+  }
   return readPdfPages(pdfjs, data);
+}
+
+export function extractPdfPages(data: ArrayBuffer): Promise<PdfPageText[]> {
+  return extractPdfPagesWith(loadPdfjs, data, () => {
+    loader = null;
+  });
 }

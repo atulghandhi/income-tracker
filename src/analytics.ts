@@ -29,6 +29,7 @@ export type AnalyticsEvent =
   | "entry_added" // { method: "manual"|"quick_add", kind, category_prefilled }
   | "month_seeded" // { count }
   | "import_reviewed" // { source, rows, auto, check, needs }
+  | "import_failed" // { source, reason: "password"|"unreadable"|"open"|"page"|"reader_load"|"unexpected" } — a statement file could not be read; never its name or contents
   | "import_row_corrected" // { source }
   | "import_committed" // { source, imported, transfers }
   | "rule_learned" // { retro_applied }

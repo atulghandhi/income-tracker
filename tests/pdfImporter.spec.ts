@@ -10,11 +10,13 @@ import {
   looksLikePdf,
   parsePdfStatement,
   parsePdfStatementWithDetection,
+  PdfImportError,
   readPdfPages,
   type PdfPageText,
   type PdfTextItem,
   type PdfjsLike,
 } from "../src/pdfImporter";
+import { extractPdfPagesWith } from "../src/pdfExtract";
 
 // The fixture statements are built by scripts/build-statement-fixtures.mjs and
 // read here with the same pdf.js text extraction the app uses, so these tests
@@ -627,5 +629,45 @@ test.describe("Statement text helpers", () => {
     expect(looksLikePdf(new TextEncoder().encode("%PDF-1.4\n%âãÏÓ"), "statement.dat")).toBe(true);
     expect(looksLikePdf(new TextEncoder().encode("Date,Description,Amount"), "statement.pdf")).toBe(true);
     expect(looksLikePdf(new TextEncoder().encode("Date,Description,Amount"), "statement.csv")).toBe(false);
+  });
+
+  // Growth loop 2026-12-15: a homepage visitor's PDF failed twice with no review screen and no
+  // event. Every way reading a PDF can fail must surface as a PdfImportError with a reason the
+  // app can show and count, and a failed pdf.js load must not stick for the rest of the visit.
+  test("every PDF read failure is a PdfImportError with a reason", async () => {
+    const failing = (fail: "open" | "page", name = "Error"): PdfjsLike => ({
+      getDocument: () => ({
+        promise:
+          fail === "open"
+            ? Promise.reject(Object.assign(new Error("nope"), { name }))
+            : Promise.resolve({
+                numPages: 2,
+                getPage: async (n: number) => {
+                  if (n === 2) throw new Error("bad xref");
+                  return { getTextContent: async () => ({ items: [] }) };
+                },
+              }),
+      }),
+    });
+    const reasonOf = (promise: Promise<unknown>) =>
+      promise.then(
+        () => "resolved",
+        (error) => (error instanceof PdfImportError ? error.reason : `not a PdfImportError: ${String(error)}`),
+      );
+    const bytes = new Uint8Array([1, 2, 3]);
+    expect(await reasonOf(readPdfPages(failing("open", "PasswordException"), bytes))).toBe("password");
+    expect(await reasonOf(readPdfPages(failing("open", "InvalidPDFException"), bytes))).toBe("unreadable");
+    expect(await reasonOf(readPdfPages(failing("open"), bytes))).toBe("open");
+    expect(await reasonOf(readPdfPages(failing("page"), bytes))).toBe("page");
+
+    let forgotten = 0;
+    const brokenLoad = () => Promise.reject(new TypeError("Failed to fetch dynamically imported module"));
+    expect(await reasonOf(extractPdfPagesWith(brokenLoad, bytes.buffer, () => (forgotten += 1)))).toBe("reader_load");
+    expect(forgotten).toBe(1);
+    // The next try with a working reader goes through.
+    const pdfjs = (await import("pdfjs-dist/legacy/build/pdf.mjs")) as unknown as PdfjsLike;
+    const fixture = readFileSync(`${FIXTURES}monzo-personal-account.pdf`);
+    const pages = await extractPdfPagesWith(async () => pdfjs, fixture.buffer.slice(fixture.byteOffset, fixture.byteOffset + fixture.byteLength));
+    expect(pages.length).toBeGreaterThan(0);
   });
 });

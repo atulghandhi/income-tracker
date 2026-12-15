@@ -102,10 +102,15 @@ export type PdfjsLike = {
   getDocument(source: { data: Uint8Array; isEvalSupported?: boolean; useSystemFonts?: boolean }): { promise: Promise<PdfjsDocument> };
 };
 
+// Why a PDF could not be read, as a short category for analytics (never the file's text).
+export type PdfFailure = "password" | "unreadable" | "open" | "page" | "reader_load";
+
 export class PdfImportError extends Error {
-  constructor(message: string) {
+  readonly reason: PdfFailure;
+  constructor(message: string, reason: PdfFailure = "open") {
     super(message);
     this.name = "PdfImportError";
+    this.reason = reason;
   }
 }
 
@@ -117,7 +122,7 @@ export async function readPdfPages(pdfjs: PdfjsLike, data: ArrayBuffer | Uint8Ar
   try {
     document = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, useSystemFonts: true }).promise;
   } catch (error) {
-    throw new PdfImportError(describePdfjsError(error));
+    throw pdfjsError(error);
   }
   try {
     const pages: PdfPageText[] = [];
@@ -141,20 +146,31 @@ export async function readPdfPages(pdfjs: PdfjsLike, data: ArrayBuffer | Uint8Ar
       pages.push({ pageNumber, items });
     }
     return pages;
+  } catch (error) {
+    // A page pdf.js opened but could not read (a damaged or unusual statement). Before, this
+    // escaped as a bare error and the import failed with nothing on screen to say why.
+    throw new PdfImportError(
+      "Part of this PDF couldn’t be read. Download the statement again from your bank and try once more, or export a CSV if your bank offers one.",
+      "page",
+    );
   } finally {
-    await document.destroy?.();
+    try {
+      await document.destroy?.();
+    } catch {
+      // Clean-up only; the pages (or the error above) are what matter.
+    }
   }
 }
 
-function describePdfjsError(error: unknown): string {
+function pdfjsError(error: unknown): PdfImportError {
   const name = error instanceof Error ? error.name : "";
   if (name === "PasswordException") {
-    return "This PDF is password-protected. Open it in a PDF viewer, save a copy without the password, and import that.";
+    return new PdfImportError("This PDF is password-protected. Open it in a PDF viewer, save a copy without the password, and import that.", "password");
   }
   if (name === "InvalidPDFException" || name === "MissingPDFException" || name === "FormatError") {
-    return "This file isn’t a readable PDF. Download the statement again from your bank and try once more.";
+    return new PdfImportError("This file isn’t a readable PDF. Download the statement again from your bank and try once more.", "unreadable");
   }
-  return "The PDF couldn’t be opened. Download the statement again from your bank and try once more.";
+  return new PdfImportError("The PDF couldn’t be opened. Download the statement again from your bank and try once more.", "open");
 }
 
 // ─── Lines and cells ─────────────────────────────────────────────────────────

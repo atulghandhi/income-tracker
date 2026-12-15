@@ -3281,8 +3281,22 @@ function App() {
         setImportReview({ fileName: file.name, rows: [], errors: [error.message], totalRows: 0, signInverted: false, canFlip: false, format: "pdf" });
         setToast("Couldn’t read this PDF");
         track("import_reviewed", { source: "pdf", rows: bucketCount(0), auto: 0, check: 0, needs: 0 });
+        track("import_failed", { source: "pdf", reason: error.reason });
       } else {
+        // Anything else used to end in a toast that vanished and no record at all. Say what to
+        // do on the review screen, where the person is looking, and count it.
+        const format = importSourceOf(file.name);
+        setImportReview({
+          fileName: file.name,
+          rows: [],
+          errors: ["This file couldn’t be read. Download it again from your bank and try once more. If it keeps happening, a CSV export from your bank usually works."],
+          totalRows: 0,
+          signInverted: false,
+          canFlip: false,
+          format,
+        });
         setToast("Import failed");
+        track("import_failed", { source: format, reason: "unexpected" });
       }
     } finally {
       if (csvInputRef.current) {
