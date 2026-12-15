@@ -122,6 +122,29 @@ test.describe("PDF import", () => {
   });
 });
 
+test.describe("PDF import failures", () => {
+  // Growth loop 2026-12-15: a visitor's PDF failed twice in a row with nothing on screen. When
+  // the PDF reader cannot load, the review says so, and the next try loads it afresh.
+  test("a PDF reader that fails to load is explained, and the retry works", async ({ page }) => {
+    await page.goto("/");
+    await openView(page, "Settings");
+    let block = true;
+    await page.route(/pdfjs-dist|pdf\.worker/, (route) => (block ? route.abort() : route.continue()));
+    await uploadPdf(page, "monzo-personal-account.pdf");
+    const failed = page.getByRole("dialog", { name: "monzo-personal-account.pdf" });
+    await expect(failed).toBeVisible({ timeout: 20_000 });
+    await expect(failed.getByRole("alert")).toContainText("The PDF reader didn’t load");
+    await failed.getByRole("button", { name: "Cancel" }).click();
+    await expect(failed).toHaveCount(0);
+
+    block = false;
+    await uploadPdf(page, "monzo-personal-account.pdf");
+    const review = page.getByRole("dialog", { name: "monzo-personal-account.pdf" });
+    await expect(review).toBeVisible({ timeout: 20_000 });
+    await expect(review.getByRole("button", { name: /^Import \d/ })).toBeEnabled();
+  });
+});
+
 test.describe("PDF import announcement", () => {
   test("tells returning users once, with an X to dismiss", async ({ page }) => {
     await becomeReturningUser(page);
