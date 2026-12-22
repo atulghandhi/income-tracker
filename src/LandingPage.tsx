@@ -145,7 +145,7 @@ export default function LandingPage({
     }
   }
 
-  function enter(cta: "closing") {
+  function enter(cta: "open_hero" | "closing") {
     track("landing_cta", { cta, region });
     remember();
     onEnter();
@@ -549,6 +549,9 @@ export default function LandingPage({
               <div className="lp-actions">
                 <button type="button" className="lp-btn lp-btn--primary" onClick={() => pickFile("hero")}>
                   <FileUp size={18} aria-hidden="true" /> Import a statement
+                </button>
+                <button type="button" className="lp-btn lp-btn--quiet" onClick={() => enter("open_hero")}>
+                  Open the tracker
                 </button>
                 <button type="button" className="lp-textbtn" onClick={() => trySample("hero")}>
                   or try it with example data <ArrowRight size={14} aria-hidden="true" />
