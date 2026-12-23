@@ -38,9 +38,9 @@
 	<key>NSFinancialDataDescription</key>
 	<string>Used to import transactions from accounts you choose to share via Apple Wallet, so you don't have to type them.</string>
 	<key>SUPABASE_ANON_KEY</key>
-	<string>eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhnemFjcXZlcXJjY252and1bWt6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzMwMDAzNDUsImV4cCI6MjA4ODU3NjM0NX0.ymfxr4YzbspKit3BoVTWICgDiz-DMnCvJb6CZWBQ0wE</string>
+	<string>eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJpZ3FmZnFhc2Vla2VidnJpd2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc5NDU4NjksImV4cCI6MjExMzUyMTg2OX0.hO0DJ9TnTn0Z_FEnfPqFfvPFo9CsDbgaswnYub_gB5U</string>
 	<key>SUPABASE_URL</key>
-	<string>https://hgzacqveqrccnvjwumkz.supabase.co</string>
+	<string>https://rigqffqaseekebvriwiu.supabase.co</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIRequiredDeviceCapabilities</key>

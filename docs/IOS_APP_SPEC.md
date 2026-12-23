@@ -66,7 +66,7 @@ when signed in.
 | Min target | **iOS 17.0** | Enables SwiftData, `ScrollView` APIs, `.symbolEffect`, `ContentUnavailableView`, `@Observable`, Charts polish. |
 | Charts | **Swift Charts** (`import Charts`) | Replaces the hand-rolled SVG charts in `src/App.tsx`. |
 | Persistence | **SwiftData** (`@Model`) | Local-first mirror of `LedgerState`. |
-| Networking / sync | **supabase-swift** (`supabase-community/supabase-swift`) | Same project as web: `hgzacqveqrccnvjwumkz`. |
+| Networking / sync | **supabase-swift** (`supabase-community/supabase-swift`) | Same project as web: `rigqffqaseekebvriwiu`. |
 | Auth | **Sign in with Apple** (primary) + **Google** via Supabase OAuth | Apple sign-in is an App Store requirement when offering Google. |
 | Auth helper | `AuthenticationServices` (ASAuthorizationController) | |
 | Keychain | `KeychainAccess` or hand-rolled wrapper | Store Supabase session + privacy toggle. |

@@ -13,7 +13,7 @@ set search_path = public, extensions
 as $$
 begin
   perform net.http_post(
-    url := 'https://hgzacqveqrccnvjwumkz.supabase.co/functions/v1/notify-feedback',
+    url := 'https://rigqffqaseekebvriwiu.supabase.co/functions/v1/notify-feedback',
     body := jsonb_build_object('id', new.id),
     headers := '{"Content-Type": "application/json"}'::jsonb,
     timeout_milliseconds := 10000

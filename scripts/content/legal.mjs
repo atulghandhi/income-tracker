@@ -9,8 +9,8 @@ export const PRIVACY = {
   h1: "Privacy Policy",
   description: "How The Income Tracker handles your data: it stays on your device unless you sign in to sync, with no bank credentials and no data sales. Plain-English policy.",
   published: "2025-06-01",
-  updated: "2026-10-29",
-  meta: "Effective date: June 1, 2025 &nbsp;·&nbsp; Last updated: October 29, 2026",
+  updated: "2026-12-23",
+  meta: "Effective date: June 1, 2025 &nbsp;·&nbsp; Last updated: December 23, 2026",
   body: `      <p>The Income Tracker ("we", "our", or "us") is committed to protecting your privacy. This policy covers the website and web app at theincometracker.com and the Income Tracker iPhone app. It explains what information we collect, how we use it, and your rights.</p>
 
       <h2>1. Information We Collect</h2>
@@ -30,7 +30,7 @@ export const PRIVACY = {
       </ul>
 
       <h2>3. Data Storage</h2>
-      <p>Ledger data for signed-in users is stored in a Supabase (PostgreSQL) database hosted in the United States. Data is protected by row-level security policies so only you can access your records. If you do not sign in, your data stays entirely on your device — in your browser's <code>localStorage</code> on the web, or in the app's on-device storage on iPhone — and never leaves it.</p>
+      <p>Ledger data for signed-in users is stored in a Supabase (PostgreSQL) database hosted in the United Kingdom (London). We moved there on December 23, 2026 from a database in the United States, where a backup copy from before the move is kept for a short time and then deleted. Data is protected by row-level security policies so only you can access your records. If you do not sign in, your data stays entirely on your device — in your browser's <code>localStorage</code> on the web, or in the app's on-device storage on iPhone — and never leaves it.</p>
       <p>On iPhone, Face ID is used only by iOS to unlock the app; we never receive your face data. The Home Screen widgets read a summary of your ledger from storage shared on your device with the app.</p>
 
       <h2>4. Third-Party Services</h2>
@@ -48,7 +48,7 @@ export const PRIVACY = {
       <h2>6. Data Retention and Deleting Your Account</h2>
       <p>Your cloud data is kept for as long as your account exists. You can delete your account and all of its cloud data at any time:</p>
       <ul>
-        <li><strong>In the iPhone app</strong> — open Settings, then tap <em>Delete account</em>. Your account, cloud ledger and any connected bank-feed records are deleted immediately. If you use the same sign-in for another of our apps, the sign-in itself is kept for that app; everything belonging to The Income Tracker is still deleted.</li>
+        <li><strong>In the iPhone app</strong> — open Settings, then tap <em>Delete account</em>. Your account, cloud ledger and any connected bank-feed records are deleted immediately.</li>
         <li><strong>By email</strong> — write to us at the address below and we will delete your account within 30 days.</li>
       </ul>
       <p>Data stored only on your device is removed when you clear it in the app, clear your browser data, or delete the iPhone app. Feedback you have sent us is kept but is no longer linked to your account.</p>

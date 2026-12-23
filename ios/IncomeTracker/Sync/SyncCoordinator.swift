@@ -4,7 +4,7 @@
 // so the Sync layer does not pull in the full supabase-swift SDK on its own —
 // the SDK is available as a package dependency for future migration.
 //
-// Supabase project: hgzacqveqrccnvjwumkz
+// Supabase project: rigqffqaseekebvriwiu
 // URL + anon key can be overridden via Info.plist (SUPABASE_URL / SUPABASE_ANON_KEY);
 // otherwise the built-in defaults below are used. The anon (publishable) key is
 // safe to embed — all data access is enforced by row-level security.
@@ -61,8 +61,8 @@ final class SyncCoordinator: LedgerSyncTransport {
 
     // MARK: - Private Supabase config
 
-    private static let defaultURL = "https://hgzacqveqrccnvjwumkz.supabase.co"
-    private static let defaultAnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhnemFjcXZlcXJjY252and1bWt6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzMwMDAzNDUsImV4cCI6MjA4ODU3NjM0NX0.ymfxr4YzbspKit3BoVTWICgDiz-DMnCvJb6CZWBQ0wE"
+    private static let defaultURL = "https://rigqffqaseekebvriwiu.supabase.co"
+    private static let defaultAnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJpZ3FmZnFhc2Vla2VidnJpd2l1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc5NDU4NjksImV4cCI6MjExMzUyMTg2OX0.hO0DJ9TnTn0Z_FEnfPqFfvPFo9CsDbgaswnYub_gB5U"
 
     private let supabaseURL: URL
     private let supabaseAnonKey: String

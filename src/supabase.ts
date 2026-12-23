@@ -2,8 +2,21 @@ import { createClient, type RealtimeChannel, type Session, type SupabaseClient, 
 import type { LedgerRow, PushOutcome, PushStatus, SyncTransport } from "./sync/engine";
 import type { LedgerState } from "./types";
 
-const projectUrl = import.meta.env.VITE_SUPABASE_URL || "https://hgzacqveqrccnvjwumkz.supabase.co";
-const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || "";
+// The Income Tracker's own Supabase project. Both values are public by design (row-level
+// security protects the data) and only work as a pair.
+const PRODUCTION_URL = "https://rigqffqaseekebvriwiu.supabase.co";
+const PRODUCTION_KEY = "sb_publishable_S9GC-xvAbYUsZL70jYN5Mw_hgrJ1ZNl";
+// Until 23 December 2026 the app shared this project with other apps. A build still
+// configured for it must not go back there: its ledgers no longer accept changes.
+const RETIRED_PROJECT_REF = "hgzacqveqrccnvjwumkz";
+
+const envUrl = import.meta.env.VITE_SUPABASE_URL || "";
+const envKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || "";
+// A URL for any other project (your own instance, the sync tests) wins, with its key. Without
+// a key, sign-in stays off, as in a fork or a plain local build.
+const customProject = Boolean(envUrl) && !envUrl.includes(RETIRED_PROJECT_REF) && !envUrl.startsWith(PRODUCTION_URL);
+const projectUrl = customProject ? envUrl : PRODUCTION_URL;
+const publishableKey = envKey && !customProject ? PRODUCTION_KEY : envKey;
 
 export type AuthSession = Session;
 export type AuthUser = User;

@@ -133,7 +133,7 @@ Android-native additions:
 
 ## 3. Current system audit (what Android must interoperate with)
 
-### 3.1 Backend (Supabase project `hgzacqveqrccnvjwumkz`)
+### 3.1 Backend (Supabase project `rigqffqaseekebvriwiu`)
 
 | Table / function | Purpose | Client access |
 |---|---|---|
