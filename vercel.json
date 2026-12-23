@@ -106,6 +106,16 @@
   ],
   "redirects": [
     {
+      "source": "/:page(privacy|privacy-policy){/}?",
+      "destination": "/privacy.html",
+      "permanent": true
+    },
+    {
+      "source": "/:page(tos|terms|terms-of-service){/}?",
+      "destination": "/tos.html",
+      "permanent": true
+    },
+    {
       "source": "/insights",
       "destination": "/dashboard",
       "permanent": true
