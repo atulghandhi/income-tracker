@@ -14,7 +14,7 @@
 //   - Honest comparison pages + a best-free-apps round-up + /compare/ hub
 //   - Downloadable CSV budget templates that import straight into the app + /templates/ hub
 //   - Search-intent landing pages built around jobs people already search for
-//   - About, What's new (changelog), 404, RSS feed, llms.txt / llms-full.txt, sitemap
+//   - About, What's new (changelog), privacy, terms, 404, offline page, RSS feed, llms.txt / llms-full.txt, sitemap
 //
 // Voice rules (deliberate): answer-first, value at the top, no em-dashes, varied
 // sentence length, a bit of opinion, brief. Bullet points and clear headers so a
@@ -37,6 +37,7 @@ import { TEMPLATES } from "./content/templates.mjs";
 import { framePalette } from "../src/framePalette.mjs";
 import { UI_VERSION } from "../src/uiVersion.mjs";
 import { CHANGELOG } from "./content/changelog.mjs";
+import { PRIVACY, TERMS } from "./content/legal.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC = join(ROOT, "public");
@@ -74,6 +75,7 @@ const PAGE_UPDATES = new Map([
   ...LANDINGS.map(p => [`/${p.slug}.html`, p.updated || UPDATED]),
   ...COMPARISONS.map(p => [`/compare/${p.slug}.html`, p.updated || UPDATED]),
   ...TEMPLATES.map(p => [`/templates/${p.slug}.html`, p.updated || UPDATED]),
+  ...[PRIVACY, TERMS].map(p => [p.path, p.updated]),
 ]);
 function modifiedAt(path) { return PAGE_UPDATES.get(path) || UPDATED; }
 
@@ -1630,7 +1632,7 @@ ${TEMPLATES.map((t) => `        <a class="card" href="/templates/${t.slug}.html"
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// About, What's new, 404
+// About, What's new, privacy and terms, 404, offline
 // ─────────────────────────────────────────────────────────────────────────────
 
 function aboutPage() {
@@ -1728,6 +1730,58 @@ ${items}
       body,
     }),
   };
+}
+
+function legalPage(doc) {
+  const trail = [
+    { name: "Home", path: "/" },
+    { name: doc.h1, path: doc.path },
+  ];
+  return {
+    path: doc.path,
+    html: shell({
+      title: `${doc.h1} · ${BRAND}`,
+      description: doc.description,
+      path: doc.path,
+      trail,
+      ogType: "website",
+      published: doc.published,
+      body: `      <header class="top">${breadcrumbHtml(trail)}</header>
+      <h1>${esc(doc.h1)}</h1>
+      <p class="meta">${doc.meta}</p>
+
+${doc.body}`,
+    }),
+  };
+}
+
+// Shown by public/sw.js when a page cannot be fetched. It has the site's frame and
+// canvas but none of its links, analytics or remote files, which would all fail offline.
+// The worker caches it on install: bump VERSION in public/sw.js when this page changes.
+function offlinePage() {
+  return `<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Offline · ${BRAND}</title>
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="${FRAMES.home.light.a}" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="${FRAMES.home.dark.a}" />
+    ${themeScript("home")}
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <style>${CSS}</style>
+  </head>
+  <body data-section="home">
+    <header class="site"><a class="brand" href="/">${BRAND}</a></header>
+    <main class="wrap">
+      <h1>You are offline</h1>
+      <p class="lede">The tracker itself still works offline once it has loaded, because your ledger lives on this device. This page just needs a connection.</p>
+      <p class="btnrow"><a class="btn" href="/">Open the tracker</a></p>
+    </main>
+  </body>
+</html>
+`;
 }
 
 function notFoundPage() {
@@ -2038,6 +2092,7 @@ async function main() {
   for (const e of CHANGELOG.slice(0, 15)) {
     feedItems.push({ path: "/whats-new.html", guidSuffix: `#${e.date}-${e.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}`, title: `Update: ${e.title}`, description: e.body, date: e.date });
   }
+  for (const doc of [PRIVACY, TERMS]) add(legalPage(doc));
   const notFound = notFoundPage();
 
   // Template CSV files must exist before the link check runs.
@@ -2048,9 +2103,10 @@ async function main() {
   const written = [];
   for (const p of pages) written.push(await emit(p.path.endsWith("/") ? `${p.path.slice(1)}index.html` : p.path.slice(1), p.html));
   written.push(await emit("404.html", notFound.html));
+  written.push(await emit("offline.html", offlinePage()));
   for (const f of templateFiles) written.push(f.path.slice(1));
 
-  // Sitemap: home + existing legal pages + all generated content.
+  // Sitemap: home + all generated content.
   const urls = [
     { path: "/", changefreq: "weekly", priority: "1.0" },
     // The US homepage is written by scripts/prerender-home.mjs after the Vite build.
@@ -2091,7 +2147,7 @@ export type BankGuideSlug = (typeof BANK_GUIDES)[number]["slug"];
   written.push(await emit("llms.txt", llmsTxt()));
   written.push(await emit("llms-full.txt", llmsFullTxt(summaries)));
 
-  console.log(`Generated ${written.length} files (${pages.length + 1} pages, ${templateFiles.length} templates, sitemap, feed, llms):`);
+  console.log(`Generated ${written.length} files (${pages.length + 2} pages, ${templateFiles.length} templates, sitemap, feed, llms):`);
   for (const w of written) console.log(`  public/${w}`);
 }
 
