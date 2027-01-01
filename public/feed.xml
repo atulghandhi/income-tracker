@@ -15,6 +15,13 @@
       <description>The first-time setup now leads with importing last month's bank statement, since that is how most people get a real month in. The quick questions are still there as Answer a few questions instead, and Skip still takes you straight in. On bank guides, the extra Open it in the tracker bar under the quick answer has gone again: nobody used it, and the drop zone after the steps does the same job.</description>
     </item>
     <item>
+      <title>Update: The homepage is back to its previous design</title>
+      <link>https://www.theincometracker.com/whats-new.html</link>
+      <guid isPermaLink="true">https://www.theincometracker.com/whats-new.html#2027-01-01-the-homepage-is-back-to-its-previous-des</guid>
+      <pubDate>Fri, 01 Jan 2027 09:00:00 GMT</pubDate>
+      <description>The scrolling homepage from December is gone and the earlier homepage is back, with Open the ledger at the top. Fewer people found their way into the tracker from the scrolling version, so we have gone back to the one that worked better.</description>
+    </item>
+    <item>
       <title>Update: Bank guides: open your file from the top, and clearer import errors</title>
       <link>https://www.theincometracker.com/whats-new.html</link>
       <guid isPermaLink="true">https://www.theincometracker.com/whats-new.html#2026-12-15-bank-guides-open-your-file-from-the-top-</guid>
@@ -279,13 +286,6 @@
       <guid isPermaLink="true">https://www.theincometracker.com/templates/self-employed-income-tracker-template.html</guid>
       <pubDate>Tue, 08 Sep 2026 09:00:00 GMT</pubDate>
       <description>A free UK self-employed income and expense tracker CSV. Categories match the Self Assessment self-employment pages, so year-end figures fall out of the sheet.</description>
-    </item>
-    <item>
-      <title>Free income and expenditure form template</title>
-      <link>https://www.theincometracker.com/templates/income-and-expenditure-form-template.html</link>
-      <guid isPermaLink="true">https://www.theincometracker.com/templates/income-and-expenditure-form-template.html</guid>
-      <pubDate>Tue, 08 Sep 2026 09:00:00 GMT</pubDate>
-      <description>A free UK income and expenditure form template in the layout lenders and debt advisers expect: income, fixed costs, living costs and debts. CSV for Excel.</description>
     </item>
   </channel>
 </rss>

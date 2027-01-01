@@ -5,6 +5,12 @@
 export const CHANGELOG = [
   {
     date: "2027-01-01",
+    title: "The homepage is back to its previous design",
+    body:
+      "The scrolling homepage from December is gone and the earlier homepage is back, with Open the ledger at the top. Fewer people found their way into the tracker from the scrolling version, so we have gone back to the one that worked better.",
+  },
+  {
+    date: "2027-01-01",
     title: "Setup starts with your bank statement",
     body:
       "The first-time setup now leads with importing last month's bank statement, since that is how most people get a real month in. The quick questions are still there as Answer a few questions instead, and Skip still takes you straight in. On bank guides, the extra Open it in the tracker bar under the quick answer has gone again: nobody used it, and the drop zone after the steps does the same job.",
