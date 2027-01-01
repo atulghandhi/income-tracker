@@ -40,9 +40,11 @@ export type AnalyticsEvent =
   | "ai_suggestions_applied" // { count }
   | "feed_connected"
   | "signed_in"
-  | "onboarding_completed" // { added: bucket, skipped_steps }
-  | "onboarding_skipped" // { added: bucket, skipped_steps }
-  | "onboarding_import" // {} — the setup wizard's "import a bank statement instead" button (experiment exp-002)
+  | "onboarding_completed" // { added: bucket, skipped_steps, trigger, welcome }
+  | "onboarding_skipped" // { added: bucket, skipped_steps, trigger, welcome }
+  | "onboarding_import" // { trigger, welcome } — the setup wizard's "Import a bank statement" button (exp-002, main button since exp-005)
+  // On the three above: trigger = what opened the wizard ("auto" on first run, or "settings"|"checklist"|
+  // "palette"|"reset" when someone re-runs it); welcome = which welcome screen it showed ("import_first").
   | "app_opened" // { gap: "first"|"same_day"|"1-6d"|"7-29d"|"30d+", view, has_data, signed_in } — once per page load of the app (not the homepage)
   | "view_opened" // { view } — a page of the app was shown, once per page per load
   | "landing_ref" // { ref } — which static page or CTA sent the visitor to the app
@@ -96,6 +98,10 @@ export function identifyAnalytics(userId: string | null) {
 }
 
 export function track(event: AnalyticsEvent, properties: Record<string, string | number | boolean> = {}) {
+  // Test seam: an end-to-end test that sets window.__itTrackLog = [] sees every event here,
+  // in the page only. Nothing is sent anywhere by this, and real visitors never have it.
+  const log = (globalThis as { __itTrackLog?: unknown }).__itTrackLog;
+  if (Array.isArray(log)) log.push({ event, ...properties });
   if (!isAnalyticsEnabled()) return;
   try {
     void fetch(`${POSTHOG_HOST}/capture/`, {
