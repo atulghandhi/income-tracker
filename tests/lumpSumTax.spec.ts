@@ -131,6 +131,12 @@ test.describe("dividends", () => {
   });
 });
 
+test("2026/27 dividends use the rates in force from 6 April 2026", () => {
+  expect(estimate({ amount: 5_000, source: "dividends", grossAnnualSalary: 30_000, year: 2026 }).tax).toBe(round2(4_500 * 0.1075));
+  expect(estimate({ amount: 5_000, source: "dividends", grossAnnualSalary: 60_000, year: 2026 }).tax).toBe(round2(4_500 * 0.3575));
+  expect(estimate({ amount: 5_000, source: "dividends", grossAnnualSalary: 130_000, year: 2026 }).tax).toBe(round2(4_500 * 0.3935));
+});
+
 test.describe("capital gains", () => {
   test("the annual exempt amount comes off, then 18% in the basic band and 24% above", () => {
     expect(estimate({ amount: 13_000, source: "capital-gain", grossAnnualSalary: 30_000 }).tax).toBe(1_800);
