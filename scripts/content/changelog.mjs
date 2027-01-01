@@ -4,6 +4,12 @@
 
 export const CHANGELOG = [
   {
+    date: "2027-01-01",
+    title: "Setup starts with your bank statement",
+    body:
+      "The first-time setup now leads with importing last month's bank statement, since that is how most people get a real month in. The quick questions are still there as Answer a few questions instead, and Skip still takes you straight in. On bank guides, the extra Open it in the tracker bar under the quick answer has gone again: nobody used it, and the drop zone after the steps does the same job.",
+  },
+  {
     date: "2026-12-15",
     title: "Bank guides: open your file from the top, and clearer import errors",
     body:
