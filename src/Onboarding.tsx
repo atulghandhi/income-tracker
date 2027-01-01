@@ -166,6 +166,40 @@ export default function Onboarding({
   // ── Screens ────────────────────────────────────────────────────────────────
 
   if (step === -1) {
+    // Experiment exp-005 (growth loop 2027-01-01): import first. Since exp-002 added the import
+    // button, 5 of 8 people who chose it had data in within a day, against 4 of 14 who answered
+    // the questions and 1 of 18 who skipped. So the statement is now the main way in, and the
+    // questions are the alternative. Without an importer (onImport unset) the old welcome stays.
+    if (onImport) {
+      return (
+        <Shell onClose={() => finish(false)} closeLabel="Skip setup">
+          <div className="obWelcome">
+            <span className="obBadge">
+              <Sparkles size={13} />
+              Quick setup · under a minute
+            </span>
+            <h2>Start with last month&rsquo;s bank statement</h2>
+            <p>
+              Import the CSV, OFX or PDF your bank gives you and the month fills itself in: income, bills and spending,
+              sorted into categories. The file is read in your browser and never uploaded. No bank login.
+            </p>
+            <div className="obActions obActionsCenter">
+              <button className="obPrimary" type="button" onClick={onImport}>
+                <Upload size={16} />
+                Import a bank statement
+              </button>
+              <button className="obSecondary" type="button" onClick={() => setStep(0)}>
+                Answer a few questions instead
+                <ArrowRight size={16} />
+              </button>
+              <button className="obGhost" type="button" onClick={() => finish(false)}>
+                Skip — I&rsquo;ll explore on my own
+              </button>
+            </div>
+          </div>
+        </Shell>
+      );
+    }
     return (
       <Shell onClose={() => finish(false)} closeLabel="Skip setup">
         <div className="obWelcome">
@@ -189,12 +223,6 @@ export default function Onboarding({
               Get started
               <ArrowRight size={16} />
             </button>
-            {onImport && (
-              <button className="obSecondary" type="button" onClick={onImport}>
-                <Upload size={16} />
-                Import a bank statement instead
-              </button>
-            )}
             <button className="obGhost" type="button" onClick={() => finish(false)}>
               Skip — I&rsquo;ll explore on my own
             </button>

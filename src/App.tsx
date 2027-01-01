@@ -686,6 +686,10 @@ const DEV_AUTO_SAMPLE = import.meta.env.DEV && import.meta.env.VITE_DEV_SAMPLE !
 
 const TUTORIAL_SEEN_KEY = "tutorialSeenPages";
 const ONBOARDING_KEY = "onboardingComplete";
+// What opened the setup wizard: the first-run check, or a person re-running it by hand.
+type OnboardingTrigger = "auto" | "settings" | "checklist" | "palette" | "reset";
+// Which welcome screen the wizard showed (exp-005 made the statement import the main button).
+const ONBOARDING_WELCOME = "import_first";
 const GETTING_STARTED_KEY = "gettingStartedDismissed";
 // One-off announcement of PDF statement imports for people who were already using the app.
 const PDF_NOTICE_KEY = "it_pdf_import_notice";
@@ -881,6 +885,14 @@ function App() {
   });
   const [tutorialView, setTutorialView] = useState<AppView | null>(null);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  // What opened the setup wizard, sent as `trigger` on the onboarding_* events so first-run
+  // numbers can leave out people who re-run setup by hand from Settings, the checklist or
+  // the command palette (growth loop 2027-01-01: two heavy users showed up as three "new" finishes).
+  const onboardingTriggerRef = useRef<OnboardingTrigger>("auto");
+  function openOnboarding(trigger: OnboardingTrigger) {
+    onboardingTriggerRef.current = trigger;
+    setOnboardingOpen(true);
+  }
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [checklistDismissed, setChecklistDismissed] = useState(() => readFlag(GETTING_STARTED_KEY));
   const [showPdfNotice, setShowPdfNotice] = useState(false);
@@ -1875,7 +1887,7 @@ function App() {
       writeFlag(ONBOARDING_KEY);
       return;
     }
-    setOnboardingOpen(true);
+    openOnboarding("auto");
     // Deliberately not keyed on `ledger`: the gate should only re-evaluate when
     // hydration/auth state settles, not on every keystroke afterwards.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2044,17 +2056,19 @@ function App() {
     track(meta.completed ? "onboarding_completed" : "onboarding_skipped", {
       added: bucketCount(added),
       skipped_steps: meta.skippedSteps,
+      trigger: onboardingTriggerRef.current,
+      welcome: ONBOARDING_WELCOME,
     });
   }
 
-  // Experiment exp-002: the setup wizard's welcome offers importing a statement. The file
+  // Experiment exp-002 added this; exp-005 made it the welcome's main button. The file
   // picker opens inside the same click (browsers only allow that from a user gesture), and
   // the person lands on the Ledger, where the Import button and drop zone are, if they cancel.
   function importFromOnboarding() {
     writeFlag(ONBOARDING_KEY);
     setOnboardingOpen(false);
     setActiveView("ledger");
-    track("onboarding_import", {});
+    track("onboarding_import", { trigger: onboardingTriggerRef.current, welcome: ONBOARDING_WELCOME });
     csvInputRef.current?.click();
   }
 
@@ -4003,7 +4017,7 @@ function App() {
       setToast("Cleared here — the cloud copy will update when you're back online");
     }
     setActiveView("dashboard");
-    setOnboardingOpen(true);
+    openOnboarding("reset");
   }
 
   function openNewTransaction() {
@@ -4506,7 +4520,7 @@ function App() {
       { id: "act-privacy", group: "Actions", label: ledger.privacyMode ? "Show amounts" : "Hide amounts", icon: ledger.privacyMode ? <Eye size={16} /> : <EyeOff size={16} />, keywords: "privacy blur", run: () => updateLedger((c) => ({ ...c, privacyMode: !c.privacyMode })) },
       { id: "act-json", group: "Actions", label: "Export everything (JSON)", icon: <FileJson size={16} />, keywords: "backup download", run: exportJson },
       { id: "act-csv", group: "Actions", label: "Export transactions (CSV)", icon: <Download size={16} />, keywords: "download spreadsheet", run: exportCsv },
-      { id: "act-setup", group: "Actions", label: "Run quick setup", icon: <Sparkles size={16} />, keywords: "onboarding wizard", run: () => setOnboardingOpen(true) },
+      { id: "act-setup", group: "Actions", label: "Run quick setup", icon: <Sparkles size={16} />, keywords: "onboarding wizard", run: () => openOnboarding("palette") },
       { id: "act-tour", group: "Actions", label: "Replay this page\u2019s tutorial", icon: <GraduationCap size={16} />, keywords: "help guide tour", run: () => setTutorialView(activeView) },
       { id: "act-feedback", group: "Actions", label: "Send feedback", icon: <CircleHelp size={16} />, keywords: "contact help bug", run: () => setShowFeedbackModal(true) },
     ];
@@ -5151,7 +5165,7 @@ function App() {
                       action: () => csvInputRef.current?.click(),
                     },
                   ]}
-                  onRestartSetup={() => setOnboardingOpen(true)}
+                  onRestartSetup={() => openOnboarding("checklist")}
                   onDismiss={() => {
                     writeFlag(GETTING_STARTED_KEY);
                     setChecklistDismissed(true);
@@ -6176,7 +6190,7 @@ function App() {
                   <h2>Settings</h2>
                 </div>
                 <div className="settingsHeaderActions">
-                  <button className="privacyBadge" type="button" onClick={() => setOnboardingOpen(true)}>
+                  <button className="privacyBadge" type="button" onClick={() => openOnboarding("settings")}>
                     <Sparkles size={15} />
                     Run quick setup
                   </button>

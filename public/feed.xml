@@ -8,6 +8,13 @@
     <language>en-gb</language>
     <lastBuildDate>Tue, 08 Sep 2026 09:00:00 GMT</lastBuildDate>
     <item>
+      <title>Update: Setup starts with your bank statement</title>
+      <link>https://www.theincometracker.com/whats-new.html</link>
+      <guid isPermaLink="true">https://www.theincometracker.com/whats-new.html#2027-01-01-setup-starts-with-your-bank-statement</guid>
+      <pubDate>Fri, 01 Jan 2027 09:00:00 GMT</pubDate>
+      <description>The first-time setup now leads with importing last month's bank statement, since that is how most people get a real month in. The quick questions are still there as Answer a few questions instead, and Skip still takes you straight in. On bank guides, the extra Open it in the tracker bar under the quick answer has gone again: nobody used it, and the drop zone after the steps does the same job.</description>
+    </item>
+    <item>
       <title>Update: Bank guides: open your file from the top, and clearer import errors</title>
       <link>https://www.theincometracker.com/whats-new.html</link>
       <guid isPermaLink="true">https://www.theincometracker.com/whats-new.html#2026-12-15-bank-guides-open-your-file-from-the-top-</guid>
@@ -279,13 +286,6 @@
       <guid isPermaLink="true">https://www.theincometracker.com/templates/income-and-expenditure-form-template.html</guid>
       <pubDate>Tue, 08 Sep 2026 09:00:00 GMT</pubDate>
       <description>A free UK income and expenditure form template in the layout lenders and debt advisers expect: income, fixed costs, living costs and debts. CSV for Excel.</description>
-    </item>
-    <item>
-      <title>Free monthly budget planner template</title>
-      <link>https://www.theincometracker.com/templates/monthly-budget-planner-template.html</link>
-      <guid isPermaLink="true">https://www.theincometracker.com/templates/monthly-budget-planner-template.html</guid>
-      <pubDate>Tue, 08 Sep 2026 09:00:00 GMT</pubDate>
-      <description>A free UK monthly budget planner template as a plain CSV. Open it in Excel or Google Sheets, or import it into The Income Tracker for live totals. No sign-up.</description>
     </item>
   </channel>
 </rss>
