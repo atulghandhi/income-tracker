@@ -23,7 +23,7 @@ test("wizard opens for a fresh user, applies entered data, and lands on a filled
   const dialog = wizard(page);
   await expect(dialog).toBeVisible({ timeout: 10_000 });
 
-  await dialog.getByRole("button", { name: "Get started" }).click();
+  await dialog.getByRole("button", { name: "Answer a few questions instead" }).click();
 
   // Step 1 — income.
   await dialog.getByLabel("Salary (take-home) monthly amount").fill("2500");
@@ -90,7 +90,7 @@ test("wizard can be skipped entirely and every step is individually skippable", 
   await expect(dialog).toBeVisible({ timeout: 10_000 });
 
   // Walk through skipping each step without entering anything.
-  await dialog.getByRole("button", { name: "Get started" }).click();
+  await dialog.getByRole("button", { name: "Answer a few questions instead" }).click();
   for (let i = 0; i < 4; i++) {
     await dialog.getByRole("button", { name: "Skip this step" }).click();
   }
@@ -155,7 +155,7 @@ test("the welcome offers importing a statement: it opens the file picker and the
   await expect(dialog).toBeVisible({ timeout: 10_000 });
 
   const chooser = page.waitForEvent("filechooser");
-  await dialog.getByRole("button", { name: "Import a bank statement instead" }).click();
+  await dialog.getByRole("button", { name: "Import a bank statement", exact: true }).click();
   const picker = await chooser;
   expect(await picker.element().getAttribute("accept")).toContain(".csv");
 
@@ -174,4 +174,40 @@ test("the welcome offers importing a statement: it opens the file picker and the
   await page.reload();
   await expect(page.getByRole("heading", { name: "Ledger", exact: true })).toBeVisible({ timeout: 10_000 });
   await expect(wizard(page)).toBeHidden();
+});
+
+// exp-005 (growth loop 2027-01-01): the statement import is the welcome's main button.
+test("the welcome leads with importing a statement, with the questions and Skip as alternatives", async ({ page }) => {
+  await page.goto("/");
+  const dialog = wizard(page);
+  await expect(dialog).toBeVisible({ timeout: 10_000 });
+  await expect(dialog.getByRole("heading", { name: "Start with last month’s bank statement" })).toBeVisible();
+  const buttons = dialog.locator(".obActions button");
+  await expect(buttons).toHaveText(["Import a bank statement", "Answer a few questions instead", "Skip — I’ll explore on my own"]);
+  await expect(buttons.first()).toHaveClass(/obPrimary/);
+});
+
+// The onboarding_* events say what opened the wizard, so first-run numbers can leave out re-runs.
+test("onboarding events carry the trigger: auto on first run, settings when re-run from Settings", async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as unknown as { __itTrackLog: unknown[] }).__itTrackLog = [];
+  });
+  const events = () =>
+    page.evaluate(() =>
+      ((window as unknown as { __itTrackLog: { event: string }[] }).__itTrackLog || []).filter((e) => e.event.startsWith("onboarding_")),
+    );
+  await page.goto("/");
+  const dialog = wizard(page);
+  await expect(dialog).toBeVisible({ timeout: 10_000 });
+  await dialog.getByRole("button", { name: "Skip — I’ll explore on my own" }).click();
+  await expect(dialog).toBeHidden();
+  expect(await events()).toEqual([expect.objectContaining({ event: "onboarding_skipped", trigger: "auto", welcome: "import_first", added: "0" })]);
+
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Run quick setup" }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Skip setup" }).click();
+  await expect(dialog).toBeHidden();
+  // A fresh page load reset the log, so only the re-run is in it.
+  expect(await events()).toEqual([expect.objectContaining({ event: "onboarding_skipped", trigger: "settings" })]);
 });
